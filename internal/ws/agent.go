@@ -135,6 +135,7 @@ func paneHasAgentProc(panePID string) bool {
 
 type AgentState struct {
 	Running    bool   `json:"running"`
+	Label      string `json:"label,omitempty"` // "IA 1", "sh 1": igual que la pestaña
 	CtxPct     int    `json:"ctx_pct"`
 	Session    string `json:"session"`
 	PID        string `json:"pid"`
@@ -204,11 +205,29 @@ func AgentStateFor(worker string) AgentState {
 // workerAgents: el estado de CADA sesion del worker que tenga un agente vivo
 // (varios claude/kimi en paralelo sobre el mismo worktree).
 func workerAgents(worker string) []AgentState {
+	base := AgentSession(worker)
 	var out []AgentState
+	agents, shells := 0, 0
 	for _, sess := range WorkerSessions(worker) {
-		if paneHasAgentProc(tmuxx.PanePID(sess)) {
-			out = append(out, agentStateForSession(sess))
+		// La numeracion cuenta TODAS las sesiones, tengan agente vivo o no:
+		// es la misma que ponen las pestañas, y en la tarjeta tiene que
+		// coincidir con lo que se ve arriba de la terminal.
+		isAgent := sess == base || strings.HasPrefix(sess, base+"-")
+		if isAgent {
+			agents++
+		} else {
+			shells++
 		}
+		if !paneHasAgentProc(tmuxx.PanePID(sess)) {
+			continue
+		}
+		state := agentStateForSession(sess)
+		if isAgent {
+			state.Label = fmt.Sprintf("IA %d", agents)
+		} else {
+			state.Label = fmt.Sprintf("sh %d", shells)
+		}
+		out = append(out, state)
 	}
 	return out
 }

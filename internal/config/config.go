@@ -23,6 +23,7 @@ type Workspace struct {
 	WorkersDir   string            `json:"workers_dir,omitempty"`   // relativo al root
 	Manifest     string            `json:"manifest,omitempty"`      // manifiesto de worktrees (formato vel)
 	ServicesConf string            `json:"services_conf,omitempty"` // servicios estilo .vel-services.conf
+	RemoteConf   string            `json:"remote_conf,omitempty"`   // fuentes de logs remotos (ssh)
 	VelBin       string            `json:"vel_bin,omitempty"`       // gestor de servicios (vel)
 	MCPConf      string            `json:"mcp_conf,omitempty"`      // .mcp.json para credenciales Jira
 	GithubOrg    string            `json:"github_org,omitempty"`
@@ -57,6 +58,7 @@ var (
 	PrincipalDir  string
 	ManifestPath  string
 	ServicesConf  string
+	RemoteConf    string
 	mcpConfPath   string
 	VelBin        string
 	GithubOrg     string
@@ -158,6 +160,7 @@ func InitWorkspace(ws Workspace) {
 	WorkersDir = joinRoot(ws.WorkersDir, "workers")
 	ManifestPath = joinRoot(ws.Manifest, "")
 	ServicesConf = joinRoot(ws.ServicesConf, "")
+	RemoteConf = joinRoot(ws.RemoteConf, "")
 	mcpConfPath = joinRoot(ws.MCPConf, ".mcp.json")
 	VelBin = joinRoot(ws.VelBin, "")
 	GithubOrg = ws.GithubOrg

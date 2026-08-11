@@ -20,10 +20,91 @@ type ServiceDef struct {
 	Dir  string `json:"dir"`
 	Cmd  string `json:"cmd"`
 	Desc string `json:"desc"`
+	// Remote: una fuente de logs de otra maquina (produccion, staging). No es
+	// codigo tuyo corriendo aqui: es un ssh que sigue un log alla. Vive en su
+	// propia sesion de tmux como cualquier otro servicio, y por eso hereda
+	// gratis el visor, el mosaico y el arranque/parada.
+	Remote bool   `json:"remote,omitempty"`
+	Host   string `json:"host,omitempty"`
 }
 
+// LoadRemoteDefs lee las fuentes remotas del workspace (remote_conf), con el
+// mismo formato de siempre pero el segundo campo es el destino ssh:
+//
+//	nombre:::usuario@host:::comando remoto:::descripcion
+//
+// Ese campo se pasa TAL CUAL a ssh, asi que admite opciones: una llave
+// concreta ("-i /ruta/prod.pem ubuntu@1.2.3.4"), un puerto ("-p 2222 ...") o
+// un alias de ~/.ssh/config ("prod"), que es lo mas limpio.
+//
+// El comando se ejecuta ALLA; lo normal es un follow de logs
+// ("docker logs -f --tail 200 api", "journalctl -fu api").
+func LoadRemoteDefs() []ServiceDef {
+	var out []ServiceDef
+	for _, def := range parseDefs(config.RemoteConf) {
+		if def.Name == "" || def.Dir == "" || def.Cmd == "" {
+			continue
+		}
+		// Destino "-" (o "local"): el comando NO se envuelve en ssh y corre
+		// aqui. Es la puerta para llegar a produccion por otro transporte
+		// (aws ssm, kubectl logs, un script propio) sin cambiar el panel.
+		if def.Dir == "-" || def.Dir == "local" {
+			out = append(out, ServiceDef{
+				Name: def.Name, Host: "local", Cmd: def.Cmd,
+				Desc: def.Desc, Remote: true, Dir: ".",
+			})
+			continue
+		}
+		out = append(out, ServiceDef{
+			Name: def.Name,
+			Host: sshTarget(def.Dir),
+			// -tt fuerza tty (sin el, muchos follow de logs no emiten nada) y
+			// el comando remoto va entre comillas: lo interpreta la shell del
+			// OTRO lado, no la de aqui.
+			Cmd:    "ssh -tt " + def.Dir + " " + shellQuote(def.Cmd),
+			Desc:   def.Desc,
+			Remote: true,
+			Dir:    ".",
+		})
+	}
+	return out
+}
+
+// LoadServiceDefs devuelve los servicios del workspace: los locales del
+// services_conf y las fuentes remotas del remote_conf. Van juntos a proposito,
+// para que todo lo que ya opera sobre servicios (arrancar, parar, logs,
+// validar un id que llega por URL) funcione igual con los remotos.
 func LoadServiceDefs() []ServiceDef {
-	f, err := os.Open(config.ServicesConf)
+	return append(parseDefs(config.ServicesConf), LoadRemoteDefs()...)
+}
+
+// localServiceDef busca SOLO entre los servicios locales: los remotos se
+// resuelven por su id "ssh:", nunca por nombre suelto.
+func localServiceDef(name string) (ServiceDef, bool) {
+	for _, def := range parseDefs(config.ServicesConf) {
+		if def.Name == name {
+			return def, true
+		}
+	}
+	return ServiceDef{}, false
+}
+
+// sshTarget saca el destino de un campo que puede traer opciones, para
+// mostrarlo corto en el panel: de "-i /ruta/prod.pem ubuntu@1.2.3.4" queda
+// "ubuntu@1.2.3.4".
+func sshTarget(raw string) string {
+	fields := strings.Fields(raw)
+	for i := len(fields) - 1; i >= 0; i-- {
+		if !strings.HasPrefix(fields[i], "-") && (i == 0 || !strings.HasPrefix(fields[i-1], "-") || strings.Contains(fields[i], "@")) {
+			return fields[i]
+		}
+	}
+	return raw
+}
+
+// parseDefs lee un archivo de definiciones "a:::b:::c:::d".
+func parseDefs(path string) []ServiceDef {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
@@ -55,6 +136,14 @@ type ServiceState struct {
 	PID     string `json:"pid"`
 	Ports   []int  `json:"ports,omitempty"`
 	MemKB   int64  `json:"mem_kb,omitempty"`
+	// External: lo levanto algo que no es el panel (un script del proyecto, tu
+	// en otra terminal). Se detecta por el puerto que sirve desde su carpeta.
+	External bool `json:"external,omitempty"`
+	// Host: el destino ssh de una fuente de logs remota.
+	Host string `json:"host,omitempty"`
+	// LogTarget: el pane de tmux donde corre de verdad ("sesion:ventana.pane").
+	// Solo se llena para los externos; el resto sale de su propia sesion.
+	LogTarget string `json:"-"`
 	// Los de infraestructura (contenedores detectados solos) viajan por la
 	// misma lista: el panel los distingue por Kind y los maneja por ID.
 	ID    string `json:"id,omitempty"`    // vacio = el propio Name (proceso del services_conf)
@@ -69,6 +158,66 @@ type ServiceState struct {
 	dependsOn []string
 }
 
+// RemoteIDPrefix marca los ids de las fuentes remotas en la API, como
+// "docker:" marca los contenedores.
+const RemoteIDPrefix = "ssh:"
+
+// remoteSession: las sesiones de produccion van con su propio espacio de
+// nombres para no chocar con el servicio local del mismo nombre.
+func remoteSession(name string) string {
+	return config.VelPrefix + "-prod-" + name
+}
+
+// IsRemoteID distingue las fuentes remotas de los servicios locales.
+func IsRemoteID(id string) bool { return strings.HasPrefix(id, RemoteIDPrefix) }
+
+// RemoteDefFor busca la definicion remota detras de un id "ssh:<nombre>".
+func RemoteDefFor(id string) (ServiceDef, bool) {
+	name := strings.TrimPrefix(id, RemoteIDPrefix)
+	for _, def := range LoadRemoteDefs() {
+		if def.Name == name {
+			return def, true
+		}
+	}
+	return ServiceDef{}, false
+}
+
+// RemoteAction arranca, corta o reinicia UNA fuente remota.
+func RemoteAction(root, id, action string) (string, error) {
+	def, ok := RemoteDefFor(id)
+	if !ok {
+		return "", ErrNotFound
+	}
+	sess := remoteSession(def.Name)
+	switch action {
+	case "start":
+		if tmuxx.HasSession(sess) {
+			return "", fmt.Errorf("%s ya esta conectado", def.Name)
+		}
+		return "", nativeStart(sess, root, def.Cmd)
+	case "stop":
+		if !tmuxx.HasSession(sess) {
+			return "", fmt.Errorf("%s no esta conectado", def.Name)
+		}
+		return "", tmuxx.Kill(sess)
+	case "restart":
+		if tmuxx.HasSession(sess) {
+			_ = tmuxx.Kill(sess)
+		}
+		return "", nativeStart(sess, root, def.Cmd)
+	}
+	return "", ErrNotFound
+}
+
+// RemoteLogs lee el pane de una fuente remota.
+func RemoteLogs(id string, lines int) string {
+	def, ok := RemoteDefFor(id)
+	if !ok {
+		return ""
+	}
+	return tmuxx.CaptureColor(remoteSession(def.Name), lines)
+}
+
 func velSession(worker, service string) string {
 	if worker == "" {
 		return config.VelPrefix + "-" + service
@@ -81,18 +230,57 @@ func velSession(worker, service string) string {
 func ServicesForWorker(root string, worker string, defs []ServiceDef, live map[string]bool) []ServiceState {
 	var out []ServiceState
 	dirs := map[string]string{} // servicio -> su carpeta, para leer su configuracion
+	evidence := serviceEvidence(root, defs)
+	snap := snapshotProcs()
 	for _, def := range defs {
-		repo := strings.SplitN(def.Dir, "/", 2)[0]
-		if _, err := os.Stat(filepath.Join(root, repo)); err != nil {
+		// Las fuentes remotas no son del worktree: produccion es una sola, no
+		// una por rama. Se listan en el principal y punto.
+		if def.Remote && worker != "" {
 			continue
 		}
-		sess := velSession(worker, def.Name)
-		st := ServiceState{
-			Name: def.Name, Desc: def.Desc, Session: sess, Running: live[sess],
-			Tier: tierFor(def),
+		// Se comprueba la carpeta COMPLETA del servicio, no solo su repo: un
+		// worktree agrega repos bajo demanda, y un servicio que ya no existe en
+		// el arbol (se movio, se borro) no tiene por que seguir en la lista.
+		if !def.Remote {
+			if _, err := os.Stat(filepath.Join(root, def.Dir)); err != nil {
+				continue
+			}
 		}
-		if st.Running {
-			st.PID = tmuxx.PanePID(sess)
+		sess := velSession(worker, def.Name)
+		st := ServiceState{Name: def.Name, Desc: def.Desc, Session: sess, Tier: tierFor(def)}
+		if def.Remote {
+			// Id y sesion PROPIOS: un remoto puede llamarse igual que un
+			// servicio local ("backend" alla y aca), y sin separarlos el panel
+			// mostraria los logs locales creyendo que son de produccion.
+			st.Tier, st.Kind, st.Host = "remoto", "ssh", def.Host
+			st.ID = RemoteIDPrefix + def.Name
+			st.Session = remoteSession(def.Name)
+			sess = st.Session
+		}
+		// La sesion del panel cuenta solo si adentro corre algo mas que la
+		// shell: si el comando murio al arrancar, queda una sesion viva y
+		// vacia que no es un servicio.
+		if live[sess] {
+			pid := tmuxx.PanePID(sess)
+			if snap.paneBusy(pid) {
+				st.Running = true
+				st.PID = pid
+			} else {
+				st.State = "sesion vacia"
+			}
+		}
+		// Evidencia: alguien sirve un puerto desde la carpeta del servicio.
+		// Da igual quien lo arranco (el panel, un script del proyecto, tu en
+		// otra terminal): si esta sirviendo, esta corriendo.
+		if found, ok := evidence[def.Name]; ok {
+			st.Running = true
+			st.State = ""
+			st.Ports = found.Ports
+			if st.PID == "" {
+				st.PID = strconv.Itoa(found.PID)
+				st.External = true
+				st.LogTarget = paneTargetForPID(found.PID)
+			}
 		}
 		dirs[def.Name] = filepath.Join(root, def.Dir)
 		out = append(out, st)
@@ -105,6 +293,9 @@ func ServicesForWorker(root string, worker string, defs []ServiceDef, live map[s
 // pista mas fiable (los bundlers de front son inconfundibles); la ruta
 // desempata.
 func tierFor(def ServiceDef) string {
+	if def.Remote {
+		return "remoto"
+	}
 	haystack := strings.ToLower(def.Cmd + " " + def.Dir + " " + def.Desc)
 	for _, marker := range []string{"next", "vite", "astro", "nuxt", "ng serve", "react", "front", "web"} {
 		if strings.Contains(haystack, marker) {
@@ -218,6 +409,31 @@ func infraStates(root string) []ServiceState {
 	return out
 }
 
+// RemoteConnect abre las sesiones de TODAS las fuentes remotas y
+// RemoteDisconnect las cierra. Produccion se mira un rato y se suelta: el
+// panel no deja sesiones ssh abiertas cuando sales de esa vista.
+func RemoteConnect(root string) {
+	for _, def := range LoadRemoteDefs() {
+		sess := remoteSession(def.Name)
+		if tmuxx.HasSession(sess) {
+			continue
+		}
+		_ = nativeStart(sess, root, def.Cmd)
+	}
+}
+
+func RemoteDisconnect() int {
+	closed := 0
+	for _, def := range LoadRemoteDefs() {
+		sess := remoteSession(def.Name)
+		if tmuxx.HasSession(sess) {
+			_ = tmuxx.Kill(sess)
+			closed++
+		}
+	}
+	return closed
+}
+
 // KnownService valida un nombre de servicio contra el manifiesto: los ids que
 // llegan por URL nunca se usan sin validar.
 func KnownService(name string) bool {
@@ -252,17 +468,11 @@ func VelCommand(root string, args ...string) (string, error) {
 }
 
 func nativeService(root, action, name string) (string, error) {
-	var def *ServiceDef
-	for _, candidate := range LoadServiceDefs() {
-		if candidate.Name == name {
-			found := candidate
-			def = &found
-			break
-		}
-	}
-	if def == nil {
+	found, ok := localServiceDef(name)
+	if !ok {
 		return "", fmt.Errorf("servicio desconocido: %s", name)
 	}
+	def := &found
 	sess := velSession(workerIDForRoot(root), name)
 	dir := filepath.Join(root, def.Dir)
 
@@ -274,7 +484,9 @@ func nativeService(root, action, name string) (string, error) {
 		return "", nativeStart(sess, dir, def.Cmd)
 	case "stop":
 		if !tmuxx.HasSession(sess) {
-			return "", fmt.Errorf("%s no esta corriendo", name)
+			// Puede estar corriendo igual, levantado por fuera: el panel no
+			// mata procesos que no arranco.
+			return "", fmt.Errorf("%s no lo levanto el panel: detenlo donde lo iniciaste", name)
 		}
 		return "", tmuxx.Kill(sess)
 	case "restart":
@@ -316,6 +528,12 @@ func workerIDForRoot(root string) string {
 }
 
 func ServiceLogs(worker, service string, lines int) string {
+	// Un servicio levantado por fuera tiene sus logs en OTRA ventana de tmux:
+	// mostrar la sesion del panel enseñaria una shell vacia (o el error con el
+	// que murio el intento de arranque), que no es lo que el usuario busca.
+	if target := externalLogTarget(worker, service); target != "" {
+		return tmuxx.CaptureTarget(target, lines)
+	}
 	// Las sesiones de servicios del principal no llevan sufijo de worker
 	// (vel-api, no vel-api-principal). Con colores: los logs son para ojos
 	// humanos.
@@ -323,4 +541,23 @@ func ServiceLogs(worker, service string, lines int) string {
 		worker = ""
 	}
 	return tmuxx.CaptureColor(velSession(worker, service), lines)
+}
+
+// externalLogTarget devuelve el pane donde corre de verdad un servicio que no
+// arranco el panel, o vacio si lo arranco el panel (o si no vive en tmux).
+func externalLogTarget(worker, service string) string {
+	root, err := RepoRootFor(worker)
+	if err != nil {
+		return ""
+	}
+	key := worker
+	if key == PrincipalID {
+		key = ""
+	}
+	for _, st := range ServicesForWorker(root, key, LoadServiceDefs(), LiveSessions()) {
+		if st.Name == service {
+			return st.LogTarget
+		}
+	}
+	return ""
 }

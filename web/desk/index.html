@@ -62,6 +62,21 @@
   .card .ticket { font-weight: 700; letter-spacing: 1px; color: #e8f2ff; }
   .card .status { font-size: 11px; letter-spacing: 1px; }
   /* Nombre completo del worktree, debajo del titulo */
+  /* Terminales del worktree dentro de la tarjeta: una viñeta por agente. */
+  .card .agents { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+  .card .ag { display: flex; align-items: center; gap: 6px; font-size: 10px;
+    padding: 2px 6px; border-radius: 5px; border: 1px solid transparent; cursor: pointer; }
+  .card .ag:hover { background: rgba(120,160,255,.08); }
+  .card .ag .dot { width: 5px; height: 5px; border-radius: 50%; flex: none; background: var(--muted); }
+  .card .ag.work .dot { background: var(--lime); box-shadow: 0 0 6px rgba(166,255,43,.8); }
+  .card .ag .lb { color: var(--muted); letter-spacing: .5px; flex: none; }
+  .card .ag .dt { flex: 1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .ag .cx { flex: none; color: var(--muted); font-size: 9px; }
+  /* La que estas mirando ahora mismo. */
+  .card .ag.act { background: rgba(0,240,255,.1); border-color: rgba(0,240,255,.4); }
+  .card .ag.act .lb { color: var(--cyan); font-weight: 700; }
+  .card .ag.act .dt { color: #cfe6ff; }
+
   .card .wname { font-size: 9.5px; color: var(--muted); letter-spacing: .4px; margin-top: 1px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Badge de estado: solido y llamativo */
@@ -182,8 +197,12 @@
   #term {
     position: absolute; inset: 8px; overflow: hidden;
     white-space: pre; font-size: 13px; line-height: 17px; color: #c8d6f0;
+    /* Seleccionable con el raton: copiar como en cualquier terminal. */
+    user-select: text; -webkit-user-select: text; cursor: text;
   }
   #term .row { height: 17px; }
+  #term ::selection { background: rgba(0,240,255,.32); color: #eaf6ff; }
+  #term .row::selection { background: rgba(0,240,255,.32); color: #eaf6ff; }
   #caret {
     position: absolute; width: 2px; height: 15px; background: var(--cyan);
     box-shadow: 0 0 8px var(--cyan); animation: blink 1.1s steps(1) infinite;
@@ -497,6 +516,7 @@
     <span><b>C-t</b> jira</span>
     <span><b>C-g</b> github</span>
     <span><b>C-v</b> pegar</span>
+    <span><b>C-S-c</b> copiar</span>
     <span><b>C-S-v</b> leer</span>
     <span><b>C-S-l</b> voz</span>
     <span>todo lo demas va directo a la terminal</span>
@@ -557,7 +577,7 @@
     <div class="exp-head" id="gh-head"></div>
     <div class="gh-body" id="gh-body"></div>
     <div class="exp-foot">
-      <b>j/k J/K u f b</b> scroll &middot; <b>r</b> refrescar PRs (github) &middot; <b>q/esc/C-g</b> cerrar
+      <b>j/k J/K u f b</b> scroll &middot; <b>r</b> refrescar PRs y despliegues &middot; <b>q/esc/C-g</b> cerrar
     </div>
   </div>
 </div>
@@ -769,6 +789,29 @@ function stBadge(w) {
 
 const ATOM_ICON = `<span class="atom"><svg viewBox="0 0 24 24"><circle class="nuc" cx="12" cy="12" r="2.4" fill="#00f0ff"/><g class="orb"><ellipse cx="12" cy="12" rx="10" ry="4" fill="none" stroke="rgba(0,240,255,.4)" stroke-width="1"/><circle cx="22" cy="12" r="1.7" fill="#ff2bd6"/></g><g class="orb orb2"><g transform="rotate(62 12 12)"><ellipse cx="12" cy="12" rx="10" ry="4" fill="none" stroke="rgba(255,43,214,.35)" stroke-width="1"/><circle cx="22" cy="12" r="1.7" fill="#a6ff2b"/></g></g><path class="bolt" d="M1 4 L4.5 6 L2 8.5 L5 10" stroke="#00f0ff"/><path class="bolt b2" d="M23 14 L19.5 15.5 L22.5 18 L19 20" stroke="#ffef5e"/><path class="bolt b3" d="M14 -1 L11.5 2 L15 3.5 L12.5 6" stroke="#ff2bd6"/></svg></span>`;
 
+// agentList: las terminales del worktree dentro de su propia tarjeta, una por
+// viñeta. Marca cual estas mirando ahora mismo, que es la pregunta que uno se
+// hace cuando un worker tiene varios agentes en paralelo.
+function agentList(w) {
+  const agents = w.agents || [];
+  if (agents.length < 2 && !(agents.length === 1 && w.id === state.selected)) return "";
+  return `<div class="agents">` + agents.map(a => {
+    const here = w.id === state.selected && a.session === state.active;
+    const label = a.label || "IA";
+    const detail = a.status === "working"
+      ? (a.activity || "trabajando") + (a.elapsed_sec ? ` ${a.elapsed_sec}s` : "")
+      : (a.task || "esperando");
+    return `
+      <div class="ag ${here ? "act" : ""} ${a.status === "working" ? "work" : ""}"
+           data-worker="${esc(w.id)}" data-session="${esc(a.session)}" title="${esc(a.task || "")}">
+        <span class="dot"></span>
+        <span class="lb">${esc(label)}</span>
+        <span class="dt">${esc(detail)}</span>
+        ${a.ctx_pct ? `<span class="cx">${a.ctx_pct}%</span>` : ""}
+      </div>`;
+  }).join("") + `</div>`;
+}
+
 function renderCards() {
   const cards = orderedWorkers().map(w => {
     const task = (w.agent.running && w.agent.task) ? w.agent.task : w.description;
@@ -789,6 +832,7 @@ function renderCards() {
         </div>
         ${fullName ? `<div class="wname">${esc(fullName)}</div>` : ""}
         ${task ? `<div class="task">${esc(task)}</div>` : ""}
+        ${agentList(w)}
         <div class="meta">
           ${w.branch ? `<span class="chip branch">${esc(w.branch)}</span>` : ""}
           ${ctxChip(w.agent.ctx_pct)}
@@ -799,6 +843,18 @@ function renderCards() {
       </div>`;
   }).join("");
   document.getElementById("cards").innerHTML = cards;
+  document.querySelectorAll("#cards .ag").forEach(row => {
+    row.addEventListener("click", async () => {
+      const worker = row.dataset.worker, session = row.dataset.session;
+      if (state.selected !== worker) {
+        state.selected = worker;
+        renderCards(); renderServices();
+        await loadSessions(false);
+      }
+      state.active = session;
+      renderTabs(); renderCards(); pollScreen();
+    });
+  });
   const sel = document.querySelector(".card.selected");
   if (sel) sel.scrollIntoView({ block: "nearest" });
 }
@@ -815,8 +871,8 @@ function renderServices() {
       <div class="svc">
         <span class="dot"></span>
         <span class="name">${esc(s.name)}</span>
-        <span class="run">${s.kind ? esc(s.kind) : "running"}</span>
-        <span class="mem">${s.kind ? (s.ports || []).map(p => ":" + p).join(" ") : humanMem(s.mem_kb)}</span>
+        <span class="run">${s.kind ? esc(s.kind) : (s.external ? "externo" : "running")}</span>
+        <span class="mem">${(s.ports || []).length ? (s.ports || []).map(p => ":" + p).join(" ") : humanMem(s.mem_kb)}</span>
       </div>`).join("") +
     (running.length > 10 ? `<div class="svc more">+ ${running.length - 10} corriendo mas</div>` : "") +
     (services.length > running.length ? `<div class="svc more">+ ${services.length - running.length} apagados</div>` : "");
@@ -918,6 +974,9 @@ function cycleTab(delta) {
   idx = (idx + delta + state.sessions.length) % state.sessions.length;
   state.active = state.sessions[idx].session;
   renderTabs();
+  // La tarjeta marca en que terminal estas: que siga la pestaña al instante,
+  // sin esperar al refresco de 3s.
+  renderCards();
   pollScreen();
 }
 
@@ -953,7 +1012,58 @@ let polling = false;
 // Se reconstruye de golpe solo cuando cambia la pestaña o el numero de filas.
 const termCache = { key: "", lines: [] };
 
+// --- Seleccionar y copiar --------------------------------------------------
+// paintTerm reescribe el innerHTML de las filas 8 veces por segundo, y eso
+// borra cualquier seleccion del raton al instante. Mientras estas arrastrando
+// o hay texto seleccionado dentro de #term el repintado se congela (no se
+// toca el cache, asi que al soltar se repintan las filas que cambiaron).
+let dragging = false;
+
+function termSelection() {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return "";
+  const term = document.getElementById("term");
+  if (!term || (!term.contains(sel.anchorNode) && !term.contains(sel.focusNode))) return "";
+  // tmux rellena las filas hasta el ancho del visor: sin recortar, cada linea
+  // copiada arrastra una cola de espacios.
+  return sel.toString().split("\n").map(l => l.replace(/\s+$/, "")).join("\n");
+}
+
+function selectionHeld() { return dragging || termSelection() !== ""; }
+
+function clearTermSelection() {
+  if (termSelection() === "") return;
+  const sel = window.getSelection();
+  if (sel) sel.removeAllRanges();
+}
+
+async function copySelection() {
+  const text = termSelection();
+  if (!text) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    // WebKitGTK puede negar el portapapeles asincrono: copia via textarea.
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    const keep = window.getSelection().getRangeAt(0).cloneRange();
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(keep);
+    if (!ok) { msg("no se pudo copiar"); return false; }
+  }
+  msg("copiado: " + text.length + " caracteres");
+  return true;
+}
+
 function paintTerm(term, lines, key) {
+  if (selectionHeld()) return;
   if (termCache.key !== key || termCache.lines.length !== lines.length ||
       term.childElementCount !== lines.length) {
     term.innerHTML = lines.map(l => `<div class="row">${ansiToHtml(l)}</div>`).join("");
@@ -1028,6 +1138,8 @@ function keyHex(e) {
 
 function sendHex(hex) {
   if (!state.active || !hex || !hex.length) return;
+  // Escribir descarta la seleccion: si no, el visor se queda congelado.
+  clearTermSelection();
   const id = state.selected, sess = state.active;
   // GET con query: el webview pierde cuerpos de POST hacia su esquema
   // interno en algunas versiones de WebKit. Cola: requests en paralelo
@@ -1767,14 +1879,48 @@ function projectKey(e) {
 }
 
 // --- Panel de servicios (Ctrl+S): encender/apagar y logs en vivo -----------
-const svcp = { open: false, sel: 0, diagram: false, panes: [], sig: "" };
+const svcp = { open: false, sel: 0, diagram: false, panes: [], sig: "", prod: false, live: {} };
 
 function svcList() {
   const w = state.workers.find(x => x.id === state.selected);
-  return ((w && w.services) || []).filter(s => s.name !== "voice" && s.name !== "voz");
+  const all = ((w && w.services) || []).filter(s => s.name !== "voice" && s.name !== "voz");
+  // Produccion vive en su propia pestaña (p): no se mezcla con lo local.
+  return all.filter(s => (s.tier === "remoto") === svcp.prod);
+}
+
+// toggleProd entra y sale de la vista de produccion. Al entrar abre las
+// conexiones ssh; al salir las CIERRA: es una mirada temporal, no algo que
+// quede colgado consumiendo una sesion contra el servidor.
+async function toggleProd() {
+  const remotos = ((state.workers.find(x => x.id === state.selected) || {}).services || [])
+    .filter(s => s.tier === "remoto");
+  if (!svcp.prod && !remotos.length) {
+    msg("sin fuentes remotas: declaralas con remote_conf en tu workspace");
+    return;
+  }
+  svcp.prod = !svcp.prod;
+  svcp.sel = 0;
+  svcp.live = {};
+  svcp.panes = [];
+  svcp.sig = "";
+  const url = `/api/workers/${encodeURIComponent(state.selected)}/remote/`;
+  try {
+    await api(url + (svcp.prod ? "connect" : "disconnect"));
+  } catch (e) { msg(e.message); }
+  msg(svcp.prod ? "produccion: conectando por ssh..." : "produccion: conexiones cerradas");
+  svcRefresh();
+}
+
+// leaveProd corta las conexiones al cerrar el panel estando en produccion.
+function leaveProd() {
+  if (!svcp.prod) return;
+  svcp.prod = false;
+  svcp.live = {};
+  api(`/api/workers/${encodeURIComponent(state.selected)}/remote/disconnect`).catch(() => {});
 }
 
 function toggleServices() {
+  if (svcp.open) leaveProd(); // cerrar el panel suelta produccion
   svcp.open = !svcp.open;
   document.getElementById("svcpanel").classList.toggle("open", svcp.open);
   if (svcp.open) {
@@ -1811,6 +1957,7 @@ const KIND_META = {
   aws: { label: "aws", color: "#ff9900" },
   mail: { label: "mail", color: "#7ec8e3" },
   docker: { label: "docker", color: "#2496ed" },
+  ssh: { label: "ssh", color: "#c4b5fd" },
 };
 
 // Estado de un servicio de infraestructura: "ausente" no es un error, es que
@@ -1819,11 +1966,28 @@ function svcStatus(service) {
   // Verde lo que corre, rojo lo que esta quieto: el mismo codigo de color que
   // usa el diagrama, para no tener que traducir entre las dos vistas.
   if (!service.kind) {
-    return service.running
-      ? `<span class="chip ok">running</span><span class="chip">${humanMem(service.mem_kb)}</span>`
-      : `<span class="chip bad">off</span>`;
+    // "externo": corriendo, pero lo levanto algo que no es el panel (un script
+    // del proyecto, otra terminal). Se detecta por el puerto que sirve.
+    const ports = (service.ports || []).length ? `<span class="chip">:${service.ports.join(" :")}</span>` : "";
+    if (!service.running) {
+      return service.state
+        ? `<span class="chip bad">${esc(service.state)}</span>`
+        : `<span class="chip bad">off</span>`;
+    }
+    return `<span class="chip ok">running</span>` +
+      (service.external ? `<span class="chip info">externo</span>` : "") +
+      ports +
+      (service.mem_kb ? `<span class="chip">${humanMem(service.mem_kb)}</span>` : "");
   }
-  const ports = (service.ports || []).length ? `<span class="chip">:${service.ports.join(" :")}</span>` : "";
+  const ports = service.host
+    ? `<span class="chip">${esc(service.host)}</span>`
+    : (service.ports || []).length ? `<span class="chip">:${service.ports.join(" :")}</span>` : "";
+  if (service.tier === "remoto") {
+    if (!service.running) return `<span class="chip bad">sin conectar</span>${ports}`;
+    return svcp.live[service.name]
+      ? `<span class="chip ok">siguiendo</span>${ports}`
+      : `<span class="chip warn">conectando...</span>${ports}`;
+  }
   if (service.state === "running") return `<span class="chip ok">running</span>${ports}`;
   if (service.state === "restarting") return `<span class="chip warn">reiniciando</span>${ports}`;
   if (service.state === "ausente") return `<span class="chip bad">sin crear</span>`;
@@ -1835,14 +1999,17 @@ function renderServicesPanel() {
   const list = svcList();
   const running = list.filter(s => s.running).length;
   document.getElementById("sv-head").innerHTML =
-    `<span class="t">SERVICIOS</span><span class="w">${esc(w.ticket || "")}</span>` +
-    `<span class="muted">${running}/${list.length} corriendo</span>`;
+    `<span class="t">${svcp.prod ? "PRODUCCION" : "SERVICIOS"}</span>` +
+    `<span class="w">${esc(w.ticket || "")}</span>` +
+    `<span class="muted">${running}/${list.length} ${svcp.prod ? "conectados" : "corriendo"}</span>` +
+    (svcp.prod ? `<span class="chip warn" style="margin-left:auto">ssh temporal · se corta al salir</span>` : "");
 
   let section = "";
   document.getElementById("sv-list").innerHTML = list.map((s, i) => {
     const meta = KIND_META[s.kind] || null;
     let head = "";
-    const title = meta ? "infraestructura del proyecto" : "procesos de desarrollo";
+    const title = s.tier === "remoto" ? "produccion y remotos (ssh)"
+      : meta ? "infraestructura del proyecto" : "procesos de desarrollo";
     if (title !== section) { section = title; head = `<div class="sv-sec">${title}</div>`; }
     const tag = meta
       ? `<span class="kind" style="color:${meta.color};border-color:${meta.color}66">${meta.label}</span>`
@@ -1871,6 +2038,7 @@ const DG_LANES = [
   { key: "app", label: "aplicaciones" },
   { key: "servicio", label: "servicios" },
   { key: "infra", label: "infraestructura" },
+  { key: "remoto", label: "produccion (ssh)" },
 ];
 
 function dgTier(service) {
@@ -1957,11 +2125,14 @@ function renderDiagram() {
 
 function dgNode({ s, i, x, y }) {
   const meta = KIND_META[s.kind];
-  const state = s.kind ? (s.state || "off") : (s.running ? "running" : "off");
+  // El estado explicito solo lo traen los contenedores; el resto se deduce de
+  // si esta corriendo. Sin esto, un remoto o un proceso salian siempre "off".
+  const state = s.tier === "remoto" ? (s.running ? "siguiendo" : "sin conectar")
+    : (s.state || (s.running ? "running" : "off"));
   // El color de la caja es el ESTADO, que es lo que se busca de un vistazo:
   // verde lo que corre, rojo lo que esta quieto, ambar lo que no se estabiliza.
   // La familia (postgres, redis...) se mantiene en el color de su etiqueta.
-  const live = state === "running";
+  const live = s.running;
   const stateColor = live ? "#a6ff2b" : state === "restarting" ? "#ffb300" : "#ff3355";
   const ports = (s.ports || []).length ? " · :" + s.ports.join(" :") : "";
   const classes = ["dg-node", i === svcp.sel ? "sel" : "", live ? "on" : "off"].join(" ");
@@ -1985,9 +2156,12 @@ function toggleDiagram() {
   document.getElementById("sv-foot").innerHTML = svcp.diagram
     ? `<b>j/k</b> servicio · <b>s</b> start · <b>x</b> stop · <b>R</b> restart · ` +
       `<b>a</b> volver a la lista · <b>q/esc/C-s</b> cerrar · las lineas animadas son dependencias vivas`
-    : `<b>j/k</b> servicio · <b>enter</b> fijar en mosaico · <b>0</b> limpiar · ` +
-      `<b>s</b> start · <b>x</b> stop · <b>R</b> restart · <b>a</b> diagrama · ` +
-      `<b>J/K u f b</b> scroll · <b>q/esc/C-s</b> cerrar`;
+    : svcp.prod
+      ? `<b>j/k</b> fuente · <b>enter</b> fijar en mosaico · <b>J/K u f b</b> scroll · ` +
+        `<b>p</b> volver a local (corta el ssh) · <b>q/esc/C-s</b> cerrar`
+      : `<b>j/k</b> servicio · <b>enter</b> mosaico · <b>0</b> limpiar · <b>p</b> produccion · ` +
+        `<b>s</b> start · <b>x</b> stop · <b>R</b> restart · <b>a</b> diagrama · ` +
+        `<b>J/K u f b</b> scroll · <b>q/esc/C-s</b> cerrar`;
   if (svcp.diagram) renderDiagram();
 }
 
@@ -2110,6 +2284,7 @@ async function pollSvcLogs(force) {
       if (!box) return;
       try {
         const data = await api(`/api/workers/${encodeURIComponent(state.selected)}/services/${encodeURIComponent(id)}/logs`);
+        if (service && data.output) svcp.live[service.name] = true;
         const atBottom = paintLogs(box, data.output, service);
         if (atBottom || force) box.scrollTop = box.scrollHeight;
       } catch (e) { box.textContent = e.message; }
@@ -2121,6 +2296,7 @@ async function pollSvcLogs(force) {
   if (!service) { box.textContent = ""; return; }
   try {
     const data = await api(`/api/workers/${encodeURIComponent(state.selected)}/services/${encodeURIComponent(svcId(service))}/logs`);
+    if (data.output) svcp.live[service.name] = true;
     const atBottom = paintLogs(box, data.output, service);
     if (atBottom || force) box.scrollTop = box.scrollHeight;
   } catch (e) {
@@ -2158,7 +2334,8 @@ function servicesKey(e) {
   const count = svcList().length;
   switch (e.key) {
     case "q": case "Escape": toggleServices(); break;
-    case "a": toggleDiagram(); break;
+    case "a": if (!svcp.prod) toggleDiagram(); break;
+    case "p": toggleProd(); break;
     case "Enter": togglePane(); break;
     case "0": clearPanes(); break;
     case "j": if (count) { svcp.sel = (svcp.sel + 1) % count; svcRefresh(); } break;
@@ -2175,18 +2352,23 @@ function servicesKey(e) {
 }
 
 // --- Panel de GitHub (Ctrl+G): repos, ramas, PRs y commits del worker ------
-const github = { open: false };
+const github = { open: false, follow: 0 };
 
 function toggleGithub() {
   github.open = !github.open;
   document.getElementById("github").classList.toggle("open", github.open);
   if (github.open) loadGithub(false);
+  else clearTimeout(github.follow); // deja de seguir el deploy al cerrar
 }
 
-async function loadGithub(refresh) {
+// loadGithub(refresh, quiet): quiet es el re-sondeo automatico mientras se
+// sigue un deploy, que no debe parpadear el encabezado en cada vuelta.
+async function loadGithub(refresh, quiet) {
   const w = state.workers.find(x => x.id === state.selected) || {};
   const head = document.getElementById("gh-head");
-  head.innerHTML = `<span class="t">GITHUB</span><span class="w">${esc(w.ticket || "")}</span><span class="muted">consultando...</span>`;
+  if (!quiet) {
+    head.innerHTML = `<span class="t">GITHUB</span><span class="w">${esc(w.ticket || "")}</span><span class="muted">consultando...</span>`;
+  }
   let data;
   try {
     data = await api(`/api/workers/${encodeURIComponent(state.selected)}/github${refresh ? "?refresh=1" : ""}`);
@@ -2220,14 +2402,48 @@ async function loadGithub(refresh) {
     <div class="gh-url">${esc(p.url)}</div>
   </div>`;
 
+  // Despliegues: la ultima corrida de cada workflow. Responde "que hay
+  // arriba y de que commit" sin salir del panel a la pestaña de Actions.
+  const runRow = r => {
+    const done = r.status === "completed";
+    const cls = !done ? "warn" : r.conclusion === "success" ? "ok"
+      : r.conclusion === "skipped" || r.conclusion === "cancelled" ? "" : "bad";
+    const estado = done ? (r.conclusion || "?") : (r.status === "in_progress" ? "corriendo" : r.status);
+    return `<div class="gh-row">
+      <span class="chip ${cls}">${esc(estado)}</span>
+      <span class="title" style="min-width:220px">${esc(r.workflow)}</span>
+      <span class="branch">${esc(r.branch)}</span>
+      <span class="chip">${esc(r.sha)}</span>
+      <span class="chip">${esc(r.event)}</span>
+      <span class="gh-url" style="flex:1">${esc(sinceText(r.at))} · ${esc(r.title || "")}</span>
+    </div>`;
+  };
+  const releaseChip = (data.releases || []).map(r =>
+    `<span class="chip info">${esc(r.repo)} ${esc(r.tag)}</span>`).join("");
+
   document.getElementById("gh-body").innerHTML =
+    `<h3>Despliegues (GitHub Actions)</h3>` +
+    (releaseChip ? `<div class="gh-row">${releaseChip}</div>` : "") +
+    ((data.runs || []).map(runRow).join("") ||
+      `<div class="muted">sin workflows (o gh sin autenticar: <b>gh auth login</b>)</div>`) +
     `<h3>Repos y ramas</h3>` +
     ((data.repos || []).map(repoRow).join("") || `<div class="muted">sin repos</div>`) +
     `<h3>Pull requests</h3>` +
     ((data.prs || []).map(prRow).join("") || `<div class="muted">sin PRs para estas ramas</div>`) +
     `<h3>Arbol de versiones</h3>` +
     ((data.graphs || []).map(graphBlock).join("") || `<div class="muted">sin commits</div>`);
-  document.getElementById("gh-body").scrollTop = 0;
+  if (!quiet) document.getElementById("gh-body").scrollTop = 0;
+  followDeploys(data.runs);
+}
+
+// followDeploys: mientras haya una corrida sin terminar y el panel siga
+// abierto, se vuelve a consultar solo cada 20s. Al terminar todo se apaga:
+// cada consulta sale a la red.
+function followDeploys(runs) {
+  clearTimeout(github.follow);
+  if (!github.open) return;
+  if (!(runs || []).some(r => r.status !== "completed")) return;
+  github.follow = setTimeout(() => loadGithub(false, true), 20000);
 }
 
 /* ---- Arbol de versiones: asignacion de carriles + dibujo SVG ---------- */
@@ -2390,6 +2606,14 @@ document.addEventListener("keydown", e => {
   // Ctrl+Shift+V: leer el ultimo mensaje. Ctrl+Shift+L: voz en vivo on/off.
   // Ctrl+V queda LIBRE para pegar: sin preventDefault, el evento paste
   // nativo lo captura y manda el texto a la terminal.
+  // Ctrl+Shift+C copia la seleccion (Ctrl+C pelado sigue siendo SIGINT para
+  // la terminal, como en cualquier emulador).
+  if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
+    e.preventDefault();
+    e.stopPropagation();
+    copySelection().then(ok => { if (!ok) msg("no hay nada seleccionado"); });
+    return;
+  }
   if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "v") {
     e.preventDefault();
     speakLast();
@@ -2451,6 +2675,27 @@ document.addEventListener("keydown", e => {
   const hex = keyHex(e);
   if (hex) { e.preventDefault(); sendHex(hex); }
 }, true);
+
+// Raton sobre la terminal: arrastrar selecciona (el repintado se congela
+// mientras tanto) y al soltar se copia solo, como en un terminal de Linux.
+document.addEventListener("mousedown", e => {
+  const term = document.getElementById("term");
+  if (term && term.contains(e.target)) { dragging = true; return; }
+  clearTermSelection();
+});
+
+document.addEventListener("mouseup", () => {
+  if (!dragging) return;
+  dragging = false;
+  // El navegador cierra la seleccion despues del mouseup.
+  setTimeout(() => { copySelection(); }, 0);
+});
+
+// Doble/triple clic tambien cuentan como seleccion recien hecha.
+document.addEventListener("dblclick", e => {
+  const term = document.getElementById("term");
+  if (term && term.contains(e.target)) setTimeout(() => { copySelection(); }, 0);
+});
 
 // pasteClipboard: texto -> bytes a la terminal; imagen (u otro contenido no
 // legible) -> Ctrl+V crudo para que Claude Code lo lea del portapapeles del

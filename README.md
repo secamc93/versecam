@@ -79,6 +79,7 @@ archivos que tu ya tienes.
 | Archivo | Que guarda | Donde vive |
 |---|---|---|
 | `~/.config/versecam/config.json` | tus workspaces, rutas, `github_org`, JQL de Jira y `db_user`/`db_pass` | tu home, nunca el repo |
+| el `remote_conf` del workspace | hosts de produccion y la RUTA de tu llave ssh (nunca la llave) | donde lo apuntes, fuera del repo |
 | `~/.config/versecam/state.json` | perfil por worker, tickets asociados y proyectos recientes | tu home |
 | `<proyecto>/.mcp.json` | credenciales de Jira (`ATLASSIAN_*`) | el repo de TU proyecto, ignorado por git |
 | `<proyecto>/.env` | la configuracion de tus servicios | el repo de TU proyecto, ignorado por git |
@@ -248,9 +249,65 @@ nombre:::directorio-relativo:::comando:::descripcion
 ```
 
 Si el workspace define `vel_bin` (un gestor propio), las acciones pasan por
-el; si no, versecam gestiona las sesiones tmux directamente. El puerto que se
-muestra por servicio es el REAL: se cruza el arbol de procesos del pane con
-los sockets en LISTEN (`ss -tlnp`).
+el; si no, versecam gestiona las sesiones tmux directamente.
+
+### Convencion de sesiones tmux
+
+versecam nombra sus sesiones con un patron fijo, y ese patron es el contrato:
+si un script del proyecto usa los MISMOS nombres, el panel adopta lo que
+levanta como propio (puede pararlo y reiniciarlo); si usa otros, lo detecta
+igual pero como `externo` y solo puede mirarlo.
+
+| Que | Nombre de la sesion |
+|---|---|
+| Agente del worker | `<agent_prefix>-<worker>`, y `-2`, `-3`... para los siguientes |
+| Shell del worker | `shell-<workspace>-<worker>` |
+| Servicio | `<vel_prefix>-<servicio>` en el principal; `<vel_prefix>-<servicio>-<worker>` en un worktree |
+
+`agent_prefix` y `vel_prefix` salen del workspace en `config.json` (por defecto
+`agent` y `vel`), y `<servicio>` es el nombre de la primera columna del
+`services_conf`.
+
+**La regla para los scripts: una sesion por servicio, no una sesion con varias
+ventanas.** Un `tmux new-session -s stack` con tres ventanas es comodo para
+attachearse a mano, pero para el panel es una sola cosa opaca: no puede parar
+el frontend sin matar el backend, ni mostrar los logs de cada uno por
+separado. Tres sesiones con el nombre correcto le dan control fino y no le
+quitan nada al script (`tmux attach -t fp-backend` sigue funcionando igual).
+
+Prompt para tu IA, si tu proyecto ya tiene un script que levanta tmux:
+
+> Adapta este script para que las sesiones de tmux que crea sigan la
+> convencion de versecam: UNA sesion por servicio, nombrada
+> `<prefijo>-<servicio>`, donde `<prefijo>` es el `vel_prefix` del workspace en
+> `~/.config/versecam/config.json` y `<servicio>` es el nombre que ese servicio
+> tiene en la primera columna del `services_conf`. Deja el prefijo
+> configurable por variable de entorno con el valor actual como default, y
+> soporta un sufijo opcional `-<worker>` para cuando se corra dentro de un
+> worktree. Actualiza tambien los subcomandos que hoy asumen una sola sesion
+> (stop, status, attach) para que operen sobre todas. No cambies los comandos
+> ni los puertos de cada servicio.
+
+### Corriendo se comprueba, no se supone
+
+Un servicio no aparece encendido porque exista su sesion de tmux, sino porque
+hay **evidencia** de que esta sirviendo:
+
+- Si un proceso escucha un puerto y su directorio de trabajo esta dentro de la
+  carpeta del servicio, ESE es el servicio, sin importar quien lo arranco: el
+  panel, un script del proyecto o vos en otra terminal. Aparece marcado como
+  `externo`, con su puerto real, y sus logs se leen del pane donde corre de
+  verdad. Ese emparejamiento es por CARPETA, no por puerto: por eso dos
+  worktrees del mismo repo no se confunden aunque cada uno escuche en un
+  puerto distinto, y por eso no hay que declarar puertos en ningun lado.
+- Si la sesion existe pero adentro solo esta la shell (el comando murio al
+  arrancar, por ejemplo porque el puerto ya estaba ocupado), el servicio NO
+  cuenta como corriendo: se marca `sesion vacia`, que ademas te dice que el
+  arranque fallo.
+
+Un servicio sin puertos (un worker de colas) no deja esa huella, asi que ahi
+sigue valiendo su sesion. El panel solo puede detener lo que el mismo levanto:
+lo que arranco un script se detiene donde se arranco.
 
 ### Infraestructura detectada sola
 
@@ -271,6 +328,53 @@ localstack, mailpit...), que NO hay que declarar en ningun lado:
 
 Sobre cada uno funcionan las mismas teclas: `s` levanta, `x` apaga, `R`
 reinicia y el panel derecho muestra `docker logs` en vivo.
+
+### Logs de produccion por ssh
+
+El panel puede seguir logs de OTRAS maquinas (produccion, staging) junto a los
+locales. Se declaran en un archivo aparte, apuntado desde el workspace con
+`remote_conf`, con el mismo formato de siempre:
+
+```
+nombre:::destino ssh:::comando remoto:::descripcion
+```
+
+```
+api-prod:::-i ~/keys/prod.pem ubuntu@mi-servidor.example.com:::docker logs -f --tail 200 api:::API en produccion
+worker-prod:::prod:::journalctl -fu worker:::Worker de colas (alias de ~/.ssh/config)
+```
+
+El segundo campo se le pasa **tal cual a ssh**, asi que ahi cabe lo que
+necesites: una llave concreta (`-i ~/keys/prod.pem`), un puerto (`-p 2222`), un
+bastion (`-J`) o, lo mas limpio, un alias de `~/.ssh/config` y ya. El tercero
+se ejecuta ALLA: `docker logs -f`, `journalctl -fu`, `tail -f`, `kubectl logs
+-f`, lo que use tu stack.
+
+Por dentro no hay nada especial: una fuente remota **es un servicio mas**, con
+su sesion de tmux (`<vel_prefix>-<nombre>`) corriendo el ssh. Por eso hereda
+todo gratis — `s` conecta, `x` corta, `enter` la fija en el mosaico al lado de
+tus logs locales, sobrevive a cerrar el panel y te podes attachear con tmux. En
+la lista salen en su propio bloque, "produccion y remotos (ssh)", y solo en el
+principal: produccion es una, no una por worktree.
+
+Lo unico que hace falta es que **el ssh entre sin preguntar** (llave, no
+contraseña). Si pide contraseña, la sesion se queda esperando en el prompt; al
+ser tmux podes attachearte y escribirla, pero lo sano es la llave. versecam no
+guarda ni copia nada: la ruta de tu llave vive en tu conf, fuera del repo.
+
+Prompt para tu IA:
+
+> Configura las fuentes de logs remotos de versecam para este proyecto. Crea un
+> archivo con una linea por fuente en el formato
+> `nombre:::destino ssh:::comando remoto:::descripcion`, y apuntalo desde mi
+> workspace en `~/.config/versecam/config.json` con la clave `remote_conf`.
+> Saca los hosts y la forma de leer logs de la infraestructura real del repo
+> (terraform, ansible, docker-compose de deploy, workflows de despliegue,
+> README de infra): si el servicio corre en docker usa
+> `docker logs -f --tail 200 <contenedor>`, si es systemd `journalctl -fu
+> <unidad>`, si es kubernetes `kubectl logs -f`. Prefiere alias de
+> `~/.ssh/config` sobre rutas de llaves en claro. NO pongas llaves ni
+> contraseñas en el archivo: solo la ruta a la llave.
 
 ### Mosaico de logs (`enter`)
 
@@ -330,6 +434,10 @@ explorador de archivos a la derecha cuando se abre con `d`.
 - Cada agente del worker se lista con su animacion de progreso, su % de
   contexto (leido de la statusline de Claude, con fallback al transcript) y
   la tarea que esta trabajando, actualizandose en vivo.
+- La tarjeta del worktree lista SUS terminales, una por viñeta y con la misma
+  etiqueta que las pestañas (`IA 1`, `IA 2`, `sh 1`): punto verde el que esta
+  trabajando, y resaltada la que estas mirando en ese momento. Se puede hacer
+  clic en una para saltar directo a ella.
 - Los servicios del worker viven en la barra superior con colores (verde
   corriendo con su puerto, gris apagado).
 - Los agentes corriendo en terminales sueltas (fuera de tmux) se detectan por
@@ -345,6 +453,24 @@ carpetas comprimida estilo editor; `a` alterna al arbol completo. `enter`
 abre el visor integrado: resaltado de sintaxis propio, numeros de linea y
 las lineas que trajo la rama con fondo verde solido, inline en el mismo
 archivo.
+
+## GitHub y despliegues (`Ctrl+G`)
+
+El panel de GitHub muestra, para los repos del worker: el estado de cada uno
+(rama, cambios sin commitear, commits sin pushear), sus PRs con el rollup de
+checks, el arbol de versiones estilo git graph y, arriba del todo,
+**los despliegues**.
+
+Esa primera seccion responde lo que uno va a buscar a la pestaña de Actions:
+la ULTIMA corrida de cada workflow, con como termino, en que rama, de que
+commit (sha corto), por que evento se disparo y hace cuanto. Si el repo
+publica releases, tambien sale el tag mas reciente.
+
+Sale del `gh` que ya tienes autenticado, sin tokens aparte: se ejecuta dentro
+de cada repo para que gh resuelva el remoto por su cuenta, asi que no hace
+falta declarar `github_org` para esto y funciona aunque el repo en GitHub se
+llame distinto que la carpeta. Como cada consulta sale a la red, se cachea 3
+minutos; `r` fuerza el refresco.
 
 ## Universos paralelos (worktrees)
 

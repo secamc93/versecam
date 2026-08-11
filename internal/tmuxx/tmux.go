@@ -113,6 +113,24 @@ func CaptureColor(session string, lines int) string {
 	return strings.Join(rows[:last], "\n")
 }
 
+// CaptureTarget captura un destino cualquiera de tmux, incluido un pane
+// concreto ("sesion:ventana.pane"). Es lo que hace falta para leer los logs de
+// un servicio que alguien levanto en una ventana ajena al panel; a diferencia
+// de CaptureColor no valida contra la lista de sesiones, porque el destino no
+// es un nombre de sesion.
+func CaptureTarget(target string, lines int) string {
+	out, err := Run("capture-pane", "-p", "-e", "-J", "-t", target, "-S", fmt.Sprintf("-%d", lines))
+	if err != nil {
+		return ""
+	}
+	rows := strings.Split(out, "\n")
+	last := len(rows)
+	for last > 0 && strings.TrimSpace(StripSGR(rows[last-1])) == "" {
+		last--
+	}
+	return strings.Join(rows[:last], "\n")
+}
+
 // tmuxScreenAndCursor trae en UN solo subproceso la pantalla visible del pane
 // (sin scrollback, con colores, filas 1 a 1 contra el pane) y la posicion del
 // cursor: la primera linea de la salida es el cursor y el resto la pantalla.

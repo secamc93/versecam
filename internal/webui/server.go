@@ -63,6 +63,8 @@ func Mux(static fs.FS) *http.ServeMux {
 	mux.HandleFunc("POST /api/workers/{id}/services/{svc}/{action}", handleServiceAction)
 	mux.HandleFunc("GET /api/workers/{id}/services/{svc}/do/{action}", handleServiceAction)
 
+	mux.HandleFunc("GET /api/workers/{id}/remote/{action}", handleRemote)
+
 	mux.HandleFunc("GET /api/workers/{id}/github", handleWorkerGithub)
 	mux.HandleFunc("GET /api/workers/{id}/changes", handleWorkerChanges)
 	mux.HandleFunc("GET /api/workers/{id}/ls", handleWorkerLS)
@@ -188,12 +190,35 @@ func handleWorkerGithub(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
+	actions := ws.Actions(id, refresh)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"org":    config.GithubOrg,
-		"repos":  detail.Repos,
-		"prs":    detail.PRs,
-		"graphs": ws.CommitGraphs(id, 60),
+		"org":      config.GithubOrg,
+		"repos":    detail.Repos,
+		"prs":      detail.PRs,
+		"graphs":   ws.CommitGraphs(id, 60),
+		"runs":     actions.Runs,
+		"releases": actions.Releases,
 	})
+}
+
+// handleRemote conecta o desconecta las fuentes de logs remotos del worker. Es
+// una accion de grupo a proposito: produccion se mira entrando a la pestaña y
+// se suelta al salir, no servicio por servicio.
+func handleRemote(w http.ResponseWriter, r *http.Request) {
+	entry, err := resolveWorker(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	switch r.PathValue("action") {
+	case "connect":
+		ws.RemoteConnect(entry.Root)
+		writeJSON(w, http.StatusOK, map[string]string{"ok": "conectando"})
+	case "disconnect":
+		writeJSON(w, http.StatusOK, map[string]any{"ok": "desconectado", "cerradas": ws.RemoteDisconnect()})
+	default:
+		writeError(w, http.StatusBadRequest, errors.New("accion no permitida"))
+	}
 }
 
 // handleJiraDetail: un ticket completo y legible (descripcion y comentarios
@@ -424,6 +449,10 @@ func handleServiceLogs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"output": ws.InfraLogs(entry.Root, svc, 400)})
 		return
 	}
+	if ws.IsRemoteID(svc) {
+		writeJSON(w, http.StatusOK, map[string]string{"output": ws.RemoteLogs(svc, 400)})
+		return
+	}
 	if !ws.KnownService(svc) {
 		writeError(w, http.StatusNotFound, errors.New("servicio desconocido"))
 		return
@@ -442,6 +471,15 @@ func handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	case "start", "restart", "stop":
 	default:
 		writeError(w, http.StatusBadRequest, errors.New("accion no permitida"))
+		return
+	}
+	if ws.IsRemoteID(svc) {
+		out, err := ws.RemoteAction(entry.Root, svc, action)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error(), "output": out})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"ok": action + " " + svc, "output": out})
 		return
 	}
 	if ws.IsInfraID(svc) {
