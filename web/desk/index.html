@@ -289,13 +289,58 @@
 
   /* ---- Overlays flotantes: C-d archivos, C-g github,
      C-s servicios, C-a nueva terminal ---- */
-  #explorer, #jira, #github, #svcpanel, #launcher, #assoc, #newwt {
+  #explorer, #jira, #github, #svcpanel, #launcher, #assoc, #newwt, #sendai {
     position: fixed; inset: 0; display: none; z-index: 50;
     background: rgba(10,11,14,.55); backdrop-filter: blur(5px);
     align-items: center; justify-content: center;
   }
-  #explorer.open, #jira.open, #github.open, #svcpanel.open, #launcher.open, #assoc.open, #newwt.open { display: flex; }
-  #launcher, #assoc, #newwt { z-index: 60; }
+  #browser { display: none; }
+  #browser.open { display: flex; }
+  /* ---- Navegador (BR): Chromium del worktree por screencast ---- */
+  .br-bar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; flex: none; background: var(--side); border-bottom: 1px solid var(--line); }
+  .br-bar button { height: 26px; min-width: 28px; padding: 0 8px; background: transparent; color: var(--muted); border: 1px solid var(--line2);
+    border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; }
+  .br-bar button:hover { color: var(--text); border-color: var(--acc); }
+  #br-url { flex: 1; min-width: 0; height: 26px; padding: 0 10px; background: var(--bg); color: var(--text); font: 12px var(--mono);
+    border: 1px solid var(--line2); border-radius: 6px; outline: none; }
+  #br-url:focus { border-color: var(--acc); }
+  .br-tabs { display: flex; gap: 4px; padding: 6px 12px 0; flex: none; overflow-x: auto; scrollbar-width: none; background: var(--side); border-bottom: 1px solid var(--line); }
+  .br-tab { display: flex; align-items: center; gap: 6px; max-width: 220px; height: 28px; padding: 0 10px; border: 1px solid var(--line);
+    border-bottom: none; border-radius: 6px 6px 0 0; color: var(--muted); font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+  .br-tab span { overflow: hidden; text-overflow: ellipsis; }
+  .br-tab.on { color: var(--text); background: var(--bg); border-top: 2px solid var(--acc); }
+  .br-tab .x { opacity: .5; } .br-tab .x:hover { opacity: 1; color: var(--red); }
+  .br-ports { display: flex; gap: 4px; }
+  .br-ports span { padding: 2px 8px; border-radius: 999px; font: 10.5px var(--mono); color: var(--grn); background: rgba(95,209,143,.1); cursor: pointer; }
+  #br-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #fff; outline: none; }
+  #br-stage.focus { box-shadow: inset 0 0 0 2px var(--acc); }
+  #br-img { position: absolute; left: 0; top: 0; display: block; user-select: none; -webkit-user-drag: none; cursor: default; }
+  #br-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+    background: var(--bg); color: var(--muted); font-size: 12.5px; line-height: 1.8; }
+  #br-note:empty { display: none; }
+  .br-agent { font-size: 11px; color: var(--dim); white-space: nowrap; }
+  #explorer.open, #jira.open, #github.open, #svcpanel.open, #launcher.open, #assoc.open, #newwt.open, #sendai.open { display: flex; }
+  #launcher, #assoc, #newwt, #sendai { z-index: 60; }
+  /* Enviar archivo/carpeta a una conversacion (s en el explorador) */
+  #sendai .mini-box { width: 560px; }
+  #sa-ref { margin: 10px 14px 0; padding: 7px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line);
+    font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #sa-ref b { color: var(--text); font-weight: 500; }
+  #sa-text { display: block; width: calc(100% - 28px); margin: 10px 14px 6px; min-height: 64px; max-height: 30vh; resize: vertical;
+    padding: 8px 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.45;
+    border: 1px solid var(--line2); border-radius: 6px; outline: none; }
+  #sa-text:focus { border-color: var(--acc); }
+  #sa-list .ln-row { cursor: pointer; }
+  #sa-list .wk { color: var(--muted); font-size: 11px; flex: none; }
+  #sa-list .tk { flex: 1; color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #sa-list .st { font-size: 10.5px; flex: none; }
+  #sa-list .st.working { color: var(--grn); }
+  #sa-list .st.waiting { color: var(--amb); }
+  #sa-err { padding: 0 14px 6px; font-size: 11px; color: var(--red); }
+  #sa-err:empty { display: none; }
+  .exp-head .send { align-self: center; padding: 2px 9px; border-radius: 6px; border: 1px solid var(--line2);
+    font-size: 11px; color: var(--muted); cursor: pointer; }
+  .exp-head .send:hover { color: var(--text); border-color: var(--acc); }
 
   .mini-box {
     width: 360px; background: var(--side); border: 1px solid var(--line2);
@@ -510,7 +555,7 @@
      DENTRO del area principal (en lugar de la terminal), como los paneles de
      un IDE, no como ventana flotante. La lista de worktrees sigue visible. */
   .right { position: relative; }
-  .right > #explorer, .right > #jira, .right > #github, .right > #svcpanel, .right > #floor {
+  .right > #explorer, .right > #jira, .right > #github, .right > #svcpanel, .right > #floor, .right > #browser {
     position: absolute; inset: 0; z-index: 20; background: var(--bg); backdrop-filter: none;
     align-items: stretch; justify-content: stretch;
   }
@@ -521,8 +566,23 @@
   .right > * > .exp-box > .exp-head { height: 36px; flex: none; background: var(--side); border-bottom: 1px solid var(--line); }
   .exp-head { display: flex; align-items: baseline; gap: 10px; padding: 10px 16px;
     border-bottom: 1px solid var(--line); font-size: 12px; }
-  .exp-head .t { color: var(--cyan); font-weight: 700; letter-spacing: 2px; }
-  .exp-head .w { color: var(--magenta); font-weight: 700; }
+  .exp-head .t { color: var(--text); font-weight: 600; font-size: 13px; letter-spacing: .3px; text-transform: capitalize; }
+  .exp-head .w { color: var(--muted); font-weight: 500; }
+  /* Selector de worktree del explorador */
+  .exp-wts { display: flex; gap: 6px; padding: 8px 16px; flex: none; overflow-x: auto; scrollbar-width: none;
+    border-bottom: 1px solid var(--line); background: var(--side); }
+  .exp-wts .wt { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid var(--line2); color: var(--muted); font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+  .exp-wts .wt:hover { color: var(--text); }
+  .exp-wts .wt.on { color: var(--text); border-color: var(--acc); background: rgba(127,178,255,.1); }
+  .exp-wts .wt i { width: 6px; height: 6px; border-radius: 50%; background: var(--line2); }
+  .exp-wts .wt i.working { background: var(--grn); }
+  .exp-wts .wt i.waiting { background: var(--amb); }
+  .exp-wts .lbl { font: 10.5px var(--mono); color: var(--dim); align-self: center; margin-right: 4px; }
+  .exp-head .mode { display: flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; align-self: center; }
+  .exp-head .mode span { padding: 2px 9px; font-size: 11px; color: var(--muted); cursor: pointer; }
+  .exp-head .mode span.on { background: var(--raised); color: var(--text); }
+  .exp-row .chg-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--amb); margin-left: 6px; vertical-align: 2px; }
   .exp-head .p { color: var(--cyan); }
   .exp-head .b { color: var(--lime); }
   .exp-head .adds { color: var(--lime); }
@@ -726,6 +786,7 @@
       <div class="ai" data-act="ag" title="agentes ⌃⇧A">AG</div>
       <div class="ai" data-act="sv" title="servicios ⌃S">SV</div>
       <div class="ai" data-act="fs" title="archivos ⌃D">FS</div>
+      <div class="ai" data-act="br" title="navegador ⌃⇧O">BR</div>
       <div class="ai" data-act="gh" title="github ⌃G">GH</div>
     </nav>
     <div class="left">
@@ -752,7 +813,7 @@
   <footer>
     <span class="live" id="live"><i></i><span id="live-t">sin agentes</span></span>
     <span class="msg" id="msg"></span>
-    <span class="keys"><span><b>⌃P</b>proyecto</span><span><b>⌃J/K</b>worker</span><span><b>⌃H/L</b>pestañas</span><span><b>⌃⇧D</b>dividir</span><span><b>⌃⇧A</b>agentes</span><span><b>⌃A</b>terminal</span><span><b>⌃S</b>servicios</span><span><b>⌃D</b>archivos</span><span><b>⌃G</b>github</span><span><b>⌃⇧B</b>panel</span><span><b>⌃⇧F</b>buscar</span><span><b>⌃⇧N</b>worktree</span><span><b>⌃V</b>pegar</span><span><b>⌃⇧C</b>copiar</span><span><b>⌃⇧V</b>leer</span><span><b>⌃⇧L</b>voz</span></span>
+    <span class="keys"><span><b>⌃P</b>proyecto</span><span><b>⌃J/K</b>worker</span><span><b>⌃H/L</b>pestañas</span><span><b>⌃⇧D</b>dividir</span><span><b>⌃⇧A</b>agentes</span><span><b>⌃A</b>terminal</span><span><b>⌃S</b>servicios</span><span><b>⌃D</b>archivos</span><span><b>⌃G</b>github</span><span><b>⌃⇧O</b>navegador</span><span><b>⌃⇧B</b>panel</span><span><b>⌃⇧F</b>buscar</span><span><b>⌃⇧N</b>worktree</span><span><b>⌃V</b>pegar</span><span><b>⌃⇧C</b>copiar</span><span><b>⌃⇧V</b>leer</span><span><b>⌃⇧L</b>voz</span></span>
     <span class="rest">lo demás va a la terminal</span>
   </footer>
 </div>
@@ -786,6 +847,17 @@
     <div id="nw-list" style="max-height:50vh;overflow-y:auto"></div>
     <div id="nw-err"></div>
     <div class="mini-foot"><b>&uarr;/&darr;</b> elegir · <b>espacio</b> marcar repo · <b>enter</b> crear · <b>esc</b> cancelar</div>
+  </div>
+</div>
+
+<div id="sendai">
+  <div class="mini-box">
+    <h4 id="sa-title">Enviar a una conversación</h4>
+    <div id="sa-ref"></div>
+    <textarea id="sa-text" placeholder="Comentario para la IA (opcional): qué quieres que haga con esto" spellcheck="false"></textarea>
+    <div id="sa-list" style="max-height:38vh;overflow-y:auto"></div>
+    <div id="sa-err"></div>
+    <div class="mini-foot"><b>&uarr;/&darr;</b> conversación · <b>enter</b> enviar · <b>shift+enter</b> nueva línea · <b>esc</b> cancelar</div>
   </div>
 </div>
 
@@ -859,16 +931,35 @@
   </div>
 </div>
 
+<div id="browser">
+  <div class="exp-box">
+    <div class="exp-head" id="br-head"><span class="t">Navegador</span><span class="w" id="br-wk"></span>
+      <span class="br-agent">el mismo Chromium que usan los agentes Claude de este worktree (MCP versecam)</span></div>
+    <div class="exp-wts" id="br-wts"></div>
+    <div class="br-bar">
+      <button id="br-back" title="atras">&larr;</button><button id="br-fwd" title="adelante">&rarr;</button><button id="br-reload" title="recargar">&#8635;</button>
+      <input id="br-url" type="text" placeholder="localhost:3000, una URL o una busqueda" autocomplete="off" spellcheck="false">
+      <span class="br-ports" id="br-ports"></span>
+      <button id="br-new" title="pestaña nueva">+</button><button id="br-stop" title="apagar el navegador de este worktree">apagar</button>
+    </div>
+    <div class="br-tabs" id="br-tabs"></div>
+    <div id="br-stage" tabindex="0"><img id="br-img" alt=""><div id="br-note"></div></div>
+    <div class="exp-foot">clic en la pagina para usarla con el teclado &middot; <b>esc</b> suelta el teclado &middot; <b>C-l</b> barra de URL &middot;
+      <b>C-v</b> pegar &middot; lo que haga el agente con el navegador se ve aqui en vivo</div>
+  </div>
+</div>
+
 <div id="explorer">
   <div class="exp-box">
     <div class="exp-head" id="exp-head"></div>
+    <div class="exp-wts" id="exp-wts"></div>
     <div class="exp-body">
       <div class="exp-tree" id="exp-tree"></div>
       <div class="exp-code" id="exp-code"><div class="exp-empty">muevete con j/k: el archivo se muestra aqui</div></div>
     </div>
     <div class="exp-foot">
       <b>j/k</b> archivo &middot; <b>l/enter</b> carpeta &middot; <b>h</b> colapsar &middot;
-      <b>J/K u f b</b> codigo &middot; <b>a</b> rama/todo &middot; <b>q/esc/C-d</b> cerrar &middot;
+      <b>J/K u f b</b> codigo &middot; <b>s</b> enviar a IA &middot; <b>r</b> recargar &middot; <b>c</b> todo/cambios &middot; <b>[ ]</b> worktree &middot; <b>q/esc/C-d</b> cerrar &middot;
       el codigo se recarga solo si la IA lo cambia
     </div>
   </div>
@@ -1242,28 +1333,28 @@ function renderChrome() {
 }
 
 function syncActivity() {
-  const anySection = floor.open || svcp.open || exp.open || jira.open || github.open;
+  const anySection = floor.open || svcp.open || exp.open || jira.open || github.open || br.open;
   const body = document.querySelector(".body");
   if (body.classList.contains("section") !== anySection) {
     body.classList.toggle("section", anySection);
     setTimeout(measure, 200); // la terminal cambia de ancho al volver
   }
   const on = {
-    wt: !floor.open && !svcp.open && !exp.open && !jira.open && !github.open,
-    ag: floor.open, sv: svcp.open, fs: exp.open, gh: github.open,
+    wt: !floor.open && !svcp.open && !exp.open && !jira.open && !github.open && !br.open,
+    ag: floor.open, sv: svcp.open, fs: exp.open, gh: github.open, br: br.open,
   };
   document.querySelectorAll("#activity .ai").forEach(el => el.classList.toggle("on", !!on[el.dataset.act]));
 }
 
 // Las secciones viven dentro de .right (ver CSS "Secciones acopladas").
-for (const id of ["floor", "svcpanel", "explorer", "jira", "github"]) {
+for (const id of ["floor", "svcpanel", "explorer", "jira", "github", "browser"]) {
   document.querySelector(".right").appendChild(document.getElementById(id));
 }
 
 // openSections: las secciones abiertas, para que solo quede una a la vez.
 function openSections() {
   return [[floor.open, toggleFloor], [svcp.open, toggleServices], [exp.open, toggleExplorer],
-          [jira.open, toggleJira], [github.open, toggleGithub]].filter(x => x[0]).map(x => x[1]);
+          [jira.open, toggleJira], [github.open, toggleGithub], [br.open, toggleBrowser]].filter(x => x[0]).map(x => x[1]);
 }
 
 document.getElementById("activity").addEventListener("click", e => {
@@ -1277,7 +1368,7 @@ document.getElementById("activity").addEventListener("click", e => {
     syncActivity();
     return;
   }
-  const toggle = { ag: toggleFloor, sv: toggleServices, fs: toggleExplorer, gh: toggleGithub }[act];
+  const toggle = { ag: toggleFloor, sv: toggleServices, fs: toggleExplorer, gh: toggleGithub, br: toggleBrowser }[act];
   const wasOn = el.classList.contains("on");
   openSections().forEach(close => close());
   if (!wasOn) toggle();
@@ -1286,7 +1377,7 @@ document.getElementById("activity").addEventListener("click", e => {
 setInterval(syncActivity, 500);
 // Abrir/cerrar por teclado tambien actualiza al instante el riel y la lista.
 const sectionObserver = new MutationObserver(() => syncActivity());
-for (const id of ["floor", "svcpanel", "explorer", "jira", "github"]) {
+for (const id of ["floor", "svcpanel", "explorer", "jira", "github", "browser"]) {
   sectionObserver.observe(document.getElementById(id), { attributes: true, attributeFilter: ["class"] });
 }
 
@@ -1774,17 +1865,49 @@ async function startAgent() {
 
 // --- Explorador flotante (Ctrl+D) ------------------------------------------
 const exp = {
-  open: false, all: false, changed: {}, fileRepo: {}, branches: {},
+  open: false, all: true, changed: {}, changedDirs: new Set(), fileRepo: {}, branches: {},
   adds: 0, dels: 0, root: null, flat: [], sel: 0, fileRel: null, mtime: 0
 };
 
 function toggleExplorer() {
+  if (exp.open) saveExpView();
   exp.open = !exp.open;
   document.getElementById("explorer").classList.toggle("open", exp.open);
   if (exp.open) loadExplorer();
 }
 
-async function loadExplorer() {
+// Vista del explorador por worktree: carpetas abiertas, seleccion, modo y
+// scroll se conservan al salir (a agentes, terminal...) y al volver.
+const expViews = new Map();
+function saveExpView() {
+  if (!exp.root || !exp.worker) return;
+  expViews.set(exp.worker, { root: exp.root, sel: exp.sel, all: exp.all,
+    scroll: document.getElementById("exp-tree").scrollTop, fileRel: exp.fileRel });
+}
+
+async function loadExplorer(force) {
+  const view = !force && expViews.get(state.selected);
+  if (view) {
+    // Volver: misma vista, solo se refrescan las marcas de cambios.
+    await loadChanges();
+    exp.worker = state.selected;
+    exp.root = view.root; exp.sel = view.sel; exp.all = view.all;
+    flattenExp();
+    renderExplorer();
+    document.getElementById("exp-tree").scrollTop = view.scroll;
+    previewSelected();
+    return;
+  }
+  await loadChanges();
+  exp.worker = state.selected;
+  exp.all = true;
+  await buildTree();
+  exp.sel = 0;
+  renderExplorer();
+  previewSelected();
+}
+
+async function loadChanges() {
   const data = await api(`/api/workers/${encodeURIComponent(state.selected)}/changes`).catch(() => null);
   exp.changed = {}; exp.fileRepo = {};
   if (data) {
@@ -1793,11 +1916,12 @@ async function loadExplorer() {
     exp.adds = data.adds || 0;
     exp.dels = data.dels || 0;
   }
-  exp.all = !Object.keys(exp.changed).length; // sin cambios: arbol completo
-  await buildTree();
-  exp.sel = 0;
-  renderExplorer();
-  previewSelected();
+  // Siempre arranca con el proyecto completo; "c" cambia a solo los cambios.
+  exp.changedDirs = new Set();
+  for (const rel of Object.keys(exp.changed)) {
+    const parts = rel.split("/");
+    for (let i = 1; i < parts.length; i++) exp.changedDirs.add(parts.slice(0, i).join("/"));
+  }
 }
 
 function node(name, rel, dir) {
@@ -1943,15 +2067,27 @@ function renderExplorer() {
     `<span class="w">${esc(w.ticket || "")}</span>` +
     (repo ? `<span class="p">${esc(repo)}</span>` : "") +
     (branch ? `<span class="b">${esc(branch)}</span>` : "") +
-    `<span class="muted">${exp.all ? "arbol completo" : Object.keys(exp.changed).length + " archivos"}</span>` +
+    `<span class="send" id="exp-send" title="s: enviar a una conversacion">enviar a IA ↗</span>` +
+    `<span class="mode" id="exp-mode"><span data-all="1" class="${exp.all ? "on" : ""}">todo</span>` +
+    `<span data-all="0" class="${exp.all ? "" : "on"}">cambios ${Object.keys(exp.changed).length}</span></span>` +
     (exp.adds || exp.dels ? `<span class="adds">+${exp.adds}</span><span class="dels">-${exp.dels}</span>` : "") +
     (exp.fileRel ? `<span class="file">${esc(exp.fileRel)}</span>` : "");
 
+  document.querySelectorAll("#exp-mode span").forEach(el => el.onclick = () => setExpMode(el.dataset.all === "1"));
+  document.getElementById("exp-send").onclick = () => openSendAI();
+  document.getElementById("exp-wts").innerHTML = `<span class="lbl">worktree</span>` + orderedWorkers().map(x => {
+    const st = x.agent.status === "working" ? "working" : x.agent.status === "waiting" ? "waiting" : "";
+    return `<span class="wt ${x.id === state.selected ? "on" : ""}" data-id="${esc(x.id)}"><i class="${st}"></i>${esc(x.ticket)}</span>`;
+  }).join("");
+  document.querySelectorAll("#exp-wts .wt").forEach(el => el.onclick = () => explorerWorker(el.dataset.id));
+  const onWt = document.querySelector("#exp-wts .wt.on");
+  if (onWt) onWt.scrollIntoView({ block: "nearest", inline: "nearest" });
   document.getElementById("exp-tree").innerHTML = exp.flat.map((item, i) => {
     const n = item.n;
     const pad = "&nbsp;".repeat(item.depth * 2);
     const body = n.dir
-      ? `${n.expanded ? "▾" : "▸"} ${n.expanded ? ICONS.folderOpen : ICONS.folder}<span class="dirname">${esc(n.name)}/</span>`
+      ? `${n.expanded ? "▾" : "▸"} ${n.expanded ? ICONS.folderOpen : ICONS.folder}<span class="dirname">${esc(n.name)}/</span>` +
+        (exp.all && exp.changedDirs.has(n.rel) ? `<span class="chg-dot" title="tiene cambios"></span>` : "")
       : `&nbsp;&nbsp;${fileIcon(n.name)}<span class="st-${esc(exp.changed[n.rel] || "")}">${esc(n.name)}</span>` +
         (exp.changed[n.rel] ? ` <span class="st-${esc(exp.changed[n.rel])}">${esc(exp.changed[n.rel])}</span>` : "");
     return `<div class="exp-row ${i === exp.sel ? "sel" : ""}">${pad}${body}</div>`;
@@ -2024,6 +2160,334 @@ function moveExpSel(delta) {
   previewSelected();
 }
 
+// --- Navegador (BR) -----------------------------------------------------------
+// El Chromium del worktree (internal/browser) pintado por screencast: cuadros
+// JPEG que se piden por GET (el webview no tiene streaming hacia su esquema
+// interno). La pagina se emula al tamaño del panel, asi un clic en (x,y) del
+// cuadro es un clic en (x,y) de la pagina. El agente usa el mismo navegador
+// por chrome-devtools-mcp: lo que haga se ve aqui en vivo.
+const br = { open: false, seq: 0, worker: null, focus: false, frameBusy: false, stateBusy: false, url: "", imgURL: null, lastState: 0 };
+
+function toggleBrowser() {
+  br.open = !br.open;
+  document.getElementById("browser").classList.toggle("open", br.open);
+  if (!br.open) { setBrFocus(false); return; }
+  br.worker = state.selected; br.seq = 0;
+  document.getElementById("br-note").textContent = "iniciando el navegador del worktree...";
+  renderBrowserChrome();
+  pollBrowserState(true);
+}
+
+function brAPI(path) { return api(`/api/browser/${encodeURIComponent(br.worker)}/${path}`); }
+
+function setBrFocus(on) {
+  br.focus = on;
+  document.getElementById("br-stage").classList.toggle("focus", on);
+}
+
+function renderBrowserChrome(st) {
+  const w = state.workers.find(x => x.id === br.worker) || {};
+  document.getElementById("br-wk").textContent = w.ticket || "";
+  document.getElementById("br-wts").innerHTML = `<span class="lbl">worktree</span>` + orderedWorkers().map(x =>
+    `<span class="wt ${x.id === br.worker ? "on" : ""}" data-id="${esc(x.id)}"><i></i>${esc(x.ticket)}</span>`).join("");
+  document.querySelectorAll("#br-wts .wt").forEach(el => el.onclick = () => {
+    if (el.dataset.id === br.worker) return;
+    selectWorker(el.dataset.id);
+    br.worker = el.dataset.id; br.seq = 0;
+    document.getElementById("br-note").textContent = "iniciando el navegador del worktree...";
+    renderBrowserChrome(); pollBrowserState(true);
+  });
+  const ports = [];
+  for (const svc of (w.services || [])) if (svc.running) for (const p of (svc.ports || [])) if (!ports.includes(p)) ports.push(p);
+  document.getElementById("br-ports").innerHTML = ports.slice(0, 6).map(p => `<span data-p="${p}" title="abrir localhost:${p}">:${p}</span>`).join("");
+  document.querySelectorAll("#br-ports span").forEach(el => el.onclick = () => brInput("nav", { url: "localhost:" + el.dataset.p }));
+  if (!st) return;
+  document.getElementById("br-tabs").innerHTML = st.tabs.map(t => `
+    <div class="br-tab ${t.id === st.active ? "on" : ""}" data-id="${esc(t.id)}" title="${esc(t.url)}">
+      <span>${esc(t.title || t.url || "pestaña")}</span><b class="x" data-close="${esc(t.id)}">&times;</b></div>`).join("");
+  document.querySelectorAll("#br-tabs .br-tab").forEach(el => el.onclick = e => {
+    if (e.target.dataset.close) brInput("closetab", { target: e.target.dataset.close });
+    else brInput("tab", { target: el.dataset.id });
+  });
+  const urlBox = document.getElementById("br-url");
+  if (document.activeElement !== urlBox && st.url !== br.url) urlBox.value = st.url === "about:blank" ? "" : st.url;
+  br.url = st.url;
+}
+
+async function pollBrowserState(force) {
+  if (!br.open || br.stateBusy) return;
+  br.stateBusy = true;
+  const stage = document.getElementById("br-stage");
+  try {
+    const st = await brAPI(`state?w=${stage.clientWidth}&h=${stage.clientHeight}`);
+    br.lastState = Date.now();
+    renderBrowserChrome(st);
+    if (br.seq === 0 && !st.seq) document.getElementById("br-note").textContent = "cargando...";
+  } catch (e) {
+    document.getElementById("br-note").textContent = "no se pudo abrir el navegador: " + e.message;
+  } finally { br.stateBusy = false; }
+}
+
+async function pollBrowserFrame() {
+  if (!br.open || br.frameBusy || !br.lastState) return;
+  br.frameBusy = true;
+  try {
+    const res = await fetch(`/api/browser/${encodeURIComponent(br.worker)}/frame?seq=${br.seq}`);
+    if (res.status === 200) {
+      br.seq = Number(res.headers.get("X-Frame-Seq")) || br.seq + 1;
+      const url = URL.createObjectURL(await res.blob());
+      const img = document.getElementById("br-img");
+      img.onload = () => { if (br.imgURL && br.imgURL !== url) URL.revokeObjectURL(br.imgURL); br.imgURL = url; };
+      img.src = url;
+      document.getElementById("br-note").textContent = "";
+    }
+  } catch (e) { /* siguiente vuelta */ }
+  finally { br.frameBusy = false; }
+}
+setInterval(pollBrowserFrame, 90);
+setInterval(() => pollBrowserState(false), 1000);
+window.addEventListener("resize", () => { if (br.open) pollBrowserState(true); });
+
+// Cola: las teclas y clics llegan en orden aunque se tecleen rapido.
+let brQueue = Promise.resolve();
+function brInput(t, params) {
+  const q = new URLSearchParams({ t, ...(params || {}) });
+  brQueue = brQueue.then(() => brAPI(`input?${q}`)).then(() => {
+    if (t === "nav" || t === "tab" || t === "newtab" || t === "closetab") pollBrowserState(true);
+  }).catch(e => msg(e.message));
+  return brQueue;
+}
+
+function brPoint(e) {
+  const img = document.getElementById("br-img");
+  const r = img.getBoundingClientRect();
+  // El cuadro llega al tamaño del panel; si no, se escala.
+  const sx = img.naturalWidth && r.width ? img.naturalWidth / r.width : 1;
+  const sy = img.naturalHeight && r.height ? img.naturalHeight / r.height : 1;
+  return { x: Math.round((e.clientX - r.left) * sx), y: Math.round((e.clientY - r.top) * sy) };
+}
+
+(() => {
+  const stage = document.getElementById("br-stage");
+  stage.addEventListener("mousedown", e => {
+    e.preventDefault();
+    document.getElementById("br-url").blur();
+    setBrFocus(true);
+    const p = brPoint(e);
+    brInput("click", { x: p.x, y: p.y });
+  });
+  let wheelAcc = { dx: 0, dy: 0, at: null };
+  stage.addEventListener("wheel", e => {
+    e.preventDefault();
+    wheelAcc.dx += e.deltaX; wheelAcc.dy += e.deltaY;
+    if (wheelAcc.at) return;
+    const p = brPoint(e);
+    wheelAcc.at = setTimeout(() => {
+      brInput("wheel", { x: p.x, y: p.y, dx: Math.round(wheelAcc.dx), dy: Math.round(wheelAcc.dy) });
+      wheelAcc = { dx: 0, dy: 0, at: null };
+    }, 40);
+  }, { passive: false });
+  const url = document.getElementById("br-url");
+  url.addEventListener("focus", () => { setBrFocus(false); url.select(); });
+  document.getElementById("br-back").onclick = () => brInput("back");
+  document.getElementById("br-fwd").onclick = () => brInput("forward");
+  document.getElementById("br-reload").onclick = () => brInput("reload");
+  document.getElementById("br-new").onclick = () => brInput("newtab", { url: "about:blank" });
+  document.getElementById("br-stop").onclick = async () => {
+    try { await brAPI("stop"); msg("navegador del worktree apagado"); toggleBrowser(); } catch (e) { msg(e.message); }
+  };
+})();
+
+const BR_KEYS = ["Enter", "Backspace", "Tab", "Escape", "Delete", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
+
+// browserKey: true si la tecla fue del navegador (barra de URL o pagina).
+function browserKey(e) {
+  const url = document.getElementById("br-url");
+  if (e.target === url) {
+    if (e.key === "Enter") { e.preventDefault(); brInput("nav", { url: url.value }); url.blur(); setBrFocus(true); return true; }
+    if (e.key === "Escape") { e.preventDefault(); url.blur(); return true; }
+    if (!e.ctrlKey || ["a", "c", "v", "x", "z"].includes(e.key.toLowerCase())) return true; // edicion normal del input
+    return false;
+  }
+  if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "l") { e.preventDefault(); url.focus(); return true; }
+  if (!br.focus) return false;
+  if (e.ctrlKey && e.shiftKey) return false; // atajos del panel
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === "Escape" && !e.shiftKey) { setBrFocus(false); return true; }
+  if (e.ctrlKey && e.key.toLowerCase() === "v") {
+    (navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.reject())
+      .then(t => t && brInput("text", { s: t })).catch(() => msg("no se pudo leer el portapapeles"));
+    return true;
+  }
+  if (BR_KEYS.includes(e.key)) { brInput("key", { key: e.key, shift: e.shiftKey ? "1" : "0" }); return true; }
+  if (e.key.length === 1 && !e.ctrlKey && !e.altKey) { brInput("text", { s: e.key }); return true; }
+  return true;
+}
+
+// --- Pedidos del MCP de versecam ------------------------------------------
+// Un agente puede pedir mostrarle algo al usuario (show_file, show_url): el
+// MCP lo deja en una cola por workspace y aqui se consulta.
+const uiEv = { since: 0, busy: false };
+
+async function pollUIEvents() {
+  if (uiEv.busy) return;
+  uiEv.busy = true;
+  try {
+    const data = await api(`/api/ui/events?since=${uiEv.since}`);
+    const first = uiEv.since === 0;
+    uiEv.since = Math.max(uiEv.since, data.now || 0);
+    if (!first) for (const ev of (data.events || [])) {
+      uiEv.since = Math.max(uiEv.since, ev.at);
+      await handleUIEvent(ev);
+    }
+  } catch (e) { /* siguiente vuelta */ }
+  finally { uiEv.busy = false; }
+}
+setInterval(pollUIEvents, 1500);
+pollUIEvents();
+
+async function handleUIEvent(ev) {
+  const w = state.workers.find(x => x.id === ev.worker);
+  if (!w) return;
+  const who = `IA en ${w.ticket || w.id}`;
+  if (ev.kind === "url") {
+    openSections().filter(f => f !== toggleBrowser).forEach(close => close());
+    if (br.open && br.worker !== ev.worker) toggleBrowser();
+    if (state.selected !== ev.worker) selectWorker(ev.worker);
+    if (!br.open) toggleBrowser();
+    msg(`${who}: ${ev.note || "te muestra " + ev.url}`);
+  } else if (ev.kind === "file") {
+    await revealInExplorer(ev.worker, ev.path);
+    msg(`${who}: ${ev.note || "te muestra " + ev.path}`);
+  }
+}
+
+// revealInExplorer abre el explorador en el worktree, despliega las carpetas
+// hasta rel y lo selecciona.
+async function revealInExplorer(worker, rel) {
+  openSections().filter(f => f !== toggleExplorer).forEach(close => close());
+  if (exp.open && exp.worker !== worker) { saveExpView(); exp.open = false; document.getElementById("explorer").classList.remove("open"); }
+  if (state.selected !== worker) selectWorker(worker);
+  if (!exp.open) {
+    exp.open = true;
+    document.getElementById("explorer").classList.add("open");
+    await loadExplorer();
+  }
+  if (!exp.all) { exp.all = true; await buildTree(); }
+  let n = exp.root;
+  const parts = rel.split("/").filter(Boolean);
+  for (let i = 0; i < parts.length && n; i++) {
+    if (n.dir) { await loadDir(n); n.expanded = true; }
+    const want = parts.slice(0, i + 1).join("/");
+    n = n.children.find(c => c.rel === want);
+  }
+  flattenExp();
+  const idx = exp.flat.findIndex(x => x.n.rel === rel);
+  if (idx >= 0) exp.sel = idx;
+  renderExplorer();
+  previewSelected();
+  const row = document.querySelector("#exp-tree .sel, #exp-tree .on");
+  if (row) row.scrollIntoView({ block: "center" });
+}
+
+// --- Enviar a una conversacion -------------------------------------------
+// Toma el archivo o carpeta seleccionado en el explorador y lo manda (ruta
+// absoluta + tu comentario) a la conversacion de agente que elijas, de
+// cualquier worktree. Al volver a esa conversacion el mensaje ya esta ahi.
+const sendai = { open: false, ref: null, targets: [], sel: 0, busy: false };
+
+function openSendAI() {
+  const item = exp.flat[exp.sel];
+  const w = state.workers.find(x => x.id === state.selected);
+  if (!item || !w) { msg("selecciona un archivo o carpeta"); return; }
+  sendai.ref = { worker: w.id, ticket: w.ticket, rel: item.n.rel, dir: item.n.dir, name: item.n.name };
+  // Conversaciones: cada agente vivo de cada worktree. Primero las del
+  // worktree del archivo, luego las que te esperan, luego el resto.
+  sendai.targets = [];
+  for (const x of orderedWorkers()) {
+    for (const a of (x.agents || [])) {
+      if (!a.session || (a.label || "").startsWith("sh")) continue;
+      sendai.targets.push({ worker: x.id, ticket: x.ticket, session: a.session, label: a.label || "IA",
+        status: a.status, task: a.status === "working" ? (a.activity || a.task || "") : (a.task || "") });
+    }
+  }
+  const rank = t => (t.worker === w.id ? 0 : 2) + (t.status === "waiting" ? 0 : 1);
+  sendai.targets.sort((a, b) => rank(a) - rank(b));
+  sendai.sel = 0;
+  sendai.open = true;
+  document.getElementById("sendai").classList.add("open");
+  document.getElementById("sa-title").textContent = "Enviar " + (item.n.dir ? "carpeta" : "archivo") + " a una conversación";
+  document.getElementById("sa-ref").innerHTML = `<b>${esc(w.ticket)}</b> · ${esc(item.n.rel)}${item.n.dir ? "/" : ""}`;
+  document.getElementById("sa-err").textContent = sendai.targets.length ? "" : "no hay conversaciones de IA activas: abre un agente con Ctrl+A";
+  const text = document.getElementById("sa-text");
+  text.value = "";
+  renderSendAI();
+  setTimeout(() => text.focus(), 0);
+}
+
+function closeSendAI() {
+  sendai.open = false;
+  document.getElementById("sendai").classList.remove("open");
+}
+
+function renderSendAI() {
+  const list = document.getElementById("sa-list");
+  list.innerHTML = sendai.targets.map((t, i) => `
+    <div class="ln-row ${i === sendai.sel ? "sel" : ""}" data-i="${i}">
+      ${logoChip(sessionCli.get(t.session) || "claude")}
+      <span class="nm" style="flex:none">${esc(t.label)}</span>
+      <span class="wk">${esc(t.ticket)}</span>
+      <span class="tk">${esc(t.task)}</span>
+      <span class="st ${esc(t.status)}">${t.status === "working" ? "trabajando" : t.status === "waiting" ? "te espera" : "lista"}</span>
+    </div>`).join("");
+  list.querySelectorAll(".ln-row").forEach(el => el.onclick = () => { sendai.sel = Number(el.dataset.i); renderSendAI(); });
+  const sel = list.querySelector(".ln-row.sel");
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+
+async function doSendAI() {
+  const t = sendai.targets[sendai.sel];
+  if (!t || sendai.busy) return;
+  sendai.busy = true;
+  // GET con query: el webview de la app pierde cuerpos de POST (ver sendHex).
+  const q = new URLSearchParams({ text: document.getElementById("sa-text").value, ref_worker: sendai.ref.worker, ref_rel: sendai.ref.rel });
+  try {
+    // Sin reintento (a diferencia de api()): reintentar podria enviar el mensaje dos veces.
+    const res = await fetch(`/api/workers/${encodeURIComponent(t.worker)}/sessions/${encodeURIComponent(t.session)}/send?${q}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+    closeSendAI();
+    msg(`${sendai.ref.name} enviado a ${t.label} · ${t.ticket}`);
+  } catch (e) {
+    document.getElementById("sa-err").textContent = e.message;
+  } finally { sendai.busy = false; }
+}
+
+function sendaiKey(e) {
+  const n = sendai.targets.length;
+  if (e.key === "Escape") { e.preventDefault(); closeSendAI(); return; }
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSendAI(); return; }
+  if (e.key === "ArrowDown") { e.preventDefault(); if (n) { sendai.sel = (sendai.sel + 1) % n; renderSendAI(); } return; }
+  if (e.key === "ArrowUp") { e.preventDefault(); if (n) { sendai.sel = (sendai.sel - 1 + n) % n; renderSendAI(); } return; }
+  // El resto (letras, shift+enter, borrar) va al comentario.
+}
+
+function setExpMode(all) {
+  if (exp.all === all) return;
+  exp.all = all;
+  exp.sel = 0;
+  buildTree().then(() => { renderExplorer(); previewSelected(); });
+}
+
+// explorerWorker: revisar otro worktree sin salir del explorador.
+async function explorerWorker(id) {
+  if (!id || id === state.selected) return;
+  saveExpView();
+  selectWorker(id);
+  exp.fileRel = null;
+  await loadExplorer();
+}
+
 function scrollCode(px) {
   document.getElementById("exp-code").scrollTop += px;
 }
@@ -2038,7 +2502,16 @@ function explorerKey(e) {
     case "G": exp.sel = Math.max(0, exp.flat.length - 1); renderExplorer(); previewSelected(); break;
     case "h": explorerCollapse(); break;
     case "l": case "Enter": explorerOpenNode(); break;
-    case "a": exp.all = !exp.all; buildTree().then(() => { renderExplorer(); previewSelected(); }); break;
+    case "a": case "c": setExpMode(!exp.all); break;
+    case "s": openSendAI(); break;
+    case "r": expViews.delete(state.selected); loadExplorer(true); msg("arbol recargado"); break;
+    case "[": case "]": {
+      const list = orderedWorkers();
+      const i = list.findIndex(x => x.id === state.selected);
+      const next = list[(i + (e.key === "]" ? 1 : -1) + list.length) % list.length];
+      if (next) explorerWorker(next.id);
+      break;
+    }
     case "J": scrollCode(51); break;
     case "K": scrollCode(-51); break;
     case "u": scrollCode(-page / 2); break;
@@ -3252,6 +3725,14 @@ document.addEventListener("keydown", e => {
   // antes que el input. Las teclas normales y las de edicion se le dejan al
   // input (sin preventDefault); solo los Ctrl+atajos del panel siguen de largo.
   if (newwt.open) { newwtKey(e); return; }
+  if (sendai.open) { sendaiKey(e); return; }
+  if (br.open && browserKey(e)) return;
+  if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o" && !proj.open) {
+    e.preventDefault(); e.stopPropagation();
+    openSections().filter(f => f !== toggleBrowser).forEach(close => close());
+    toggleBrowser();
+    return;
+  }
   if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "n" && !proj.open) {
     e.preventDefault(); e.stopPropagation();
     toggleNewWt();

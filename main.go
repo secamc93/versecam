@@ -5,17 +5,35 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
+	"os"
 
 	"versecam/internal/config"
 	"versecam/internal/tmuxx"
 	"versecam/internal/tui"
+	"versecam/internal/vcmcp"
 	"versecam/internal/webui"
 	"versecam/internal/ws"
 	webassets "versecam/web"
 )
 
 func main() {
+	// Subcomando para el agente: el MCP de versecam (internal/vcmcp). Va
+	// antes de flags y de abrir el proyecto: su stdout es el canal MCP y no
+	// debe escribir nada mas.
+	// mcp-browser: nombre viejo (configs escritos por versiones anteriores).
+	if len(os.Args) >= 4 && (os.Args[1] == "mcp" || os.Args[1] == "mcp-browser") {
+		root := ""
+		if len(os.Args) >= 5 {
+			root = os.Args[4]
+		}
+		if err := vcmcp.Run(os.Args[2], os.Args[3], root); err != nil {
+			fmt.Fprintln(os.Stderr, "versecam mcp:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	addr := flag.String("addr", "127.0.0.1:9100", "direccion de escucha del modo web")
 	webMode := flag.Bool("web", false, "levantar el servidor web en vez de la TUI")
 	wsName := flag.String("ws", "", "workspace de ~/.config/versecam/config.json (default: por cwd)")

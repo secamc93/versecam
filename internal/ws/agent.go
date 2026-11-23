@@ -4,11 +4,13 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"versecam/internal/browser"
 	"versecam/internal/config"
 	"versecam/internal/execx"
 	"versecam/internal/tmuxx"
@@ -285,7 +287,34 @@ func agentStateForSession(sess string) AgentState {
 // AgentStart lanza el agente con el perfil efectivo del worker.
 func AgentStart(sess, root, prompt, flags, profileWorker string) error {
 	cmd, env := config.ResolveProfile(profileWorker)
-	return AgentStartWith(sess, root, prompt, flags, cmd, env)
+	return AgentStartWith(sess, root, prompt, withBrowserMCP(cmd, flags, profileWorker), cmd, env)
+}
+
+// withBrowserMCP agrega a claude el MCP de versecam (contexto, otras
+// conversaciones, servicios, git, mostrar cosas en la app y el navegador del
+// worker). Solo claude: kimi/codex no leen --mcp-config.
+func withBrowserMCP(cmd, flags, worker string) string {
+	name := cmd
+	if name == "" {
+		name = "claude"
+	}
+	if fields := strings.Fields(name); len(fields) > 0 {
+		name = filepath.Base(fields[0])
+	}
+	if name != "claude" || worker == "" || strings.Contains(flags, "--mcp-config") {
+		return flags
+	}
+	path, err := browser.MCPConfigFile(config.ActiveWSName, worker, config.WSRoot, browser.CLIPath())
+	if err != nil {
+		return flags
+	}
+	return strings.TrimSpace(flags + " --mcp-config " + shellQuote(path))
+}
+
+// AgentStartFor es AgentStartWith (CLI y entorno elegidos a mano) con el MCP
+// del navegador del worker.
+func AgentStartFor(sess, root, prompt, flags, cmd string, env map[string]string, worker string) error {
+	return AgentStartWith(sess, root, prompt, withBrowserMCP(cmd, flags, worker), cmd, env)
 }
 
 // AgentStartWith lanza el agente con un CLI y entorno explicitos (perfil
@@ -356,6 +385,31 @@ func AgentSend(worker, text string) error {
 	}
 	rememberTask(sess, strings.SplitN(text, "\n", 2)[0])
 	time.Sleep(150 * time.Millisecond)
+	_, err := tmuxx.Run("send-keys", "-t", sess, "Enter")
+	return err
+}
+
+// SessionSend escribe text en una sesion concreta (no solo la principal del
+// worker) y lo envia con Enter. Va como pegado entre corchetes (bracketed
+// paste) para que los saltos de linea lleguen como parte del mensaje y no
+// como Enter a mitad de camino.
+func SessionSend(sess, text string) error {
+	if !tmuxx.HasSession(sess) {
+		return fmt.Errorf("la sesion %s no esta corriendo", sess)
+	}
+	text = strings.TrimRight(text, "\n")
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("mensaje vacio")
+	}
+	buf := "vc-send-" + sess
+	if _, err := tmuxx.Run("set-buffer", "-b", buf, "--", text); err != nil {
+		return err
+	}
+	if _, err := tmuxx.Run("paste-buffer", "-p", "-d", "-b", buf, "-t", sess); err != nil {
+		return err
+	}
+	rememberTask(sess, strings.SplitN(text, "\n", 2)[0])
+	time.Sleep(200 * time.Millisecond)
 	_, err := tmuxx.Run("send-keys", "-t", sess, "Enter")
 	return err
 }

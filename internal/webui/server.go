@@ -74,6 +74,9 @@ func Mux(static fs.FS) *http.ServeMux {
 	mux.HandleFunc("GET /api/workers/{id}/sessions", handleWorkerSessions)
 	mux.HandleFunc("GET /api/workers/{id}/sessions/{sess}/screen", handleSessionScreen)
 	mux.HandleFunc("POST /api/workers/{id}/sessions/{sess}/keys", handleSessionKeys)
+	mux.HandleFunc("POST /api/workers/{id}/sessions/{sess}/send", handleSessionSend)
+	mux.HandleFunc("GET /api/workers/{id}/sessions/{sess}/send", handleSessionSend)
+	registerBrowser(mux)
 	mux.HandleFunc("GET /api/workers/{id}/sessions/{sess}/keys", handleSessionKeys)
 
 	return mux
@@ -302,7 +305,7 @@ func handleAgentStart(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, errors.New("perfil desconocido: "+name))
 			return
 		}
-		if err := ws.AgentStartWith(sess, entry.Root, body.Prompt, body.Flags, cmd, env); err != nil {
+		if err := ws.AgentStartFor(sess, entry.Root, body.Prompt, body.Flags, cmd, env, id); err != nil {
 			writeError(w, http.StatusConflict, err)
 			return
 		}

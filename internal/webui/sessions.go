@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -90,6 +91,70 @@ func sessionProfile(workerID, sess string) (profile, cli string) {
 
 // validSession: el nombre que llega por URL solo se usa si es una sesion
 // real del worker (nunca se confia en el valor crudo).
+// handleSessionSend manda un mensaje a una conversacion de agente, opcional-
+// mente con un archivo o carpeta de cualquier worktree adjunto por su ruta
+// absoluta (ref_worker + ref_rel, el mismo par que usa el explorador).
+func handleSessionSend(w http.ResponseWriter, r *http.Request) {
+	id, sess := r.PathValue("id"), r.PathValue("sess")
+	if _, err := resolveWorker(id); err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if !validSession(id, sess) || !strings.HasPrefix(sess, ws.AgentSession(id)) {
+		writeError(w, http.StatusNotFound, errors.New("conversacion desconocida"))
+		return
+	}
+	var body struct {
+		Text      string `json:"text"`
+		RefWorker string `json:"ref_worker"`
+		RefRel    string `json:"ref_rel"`
+	}
+	// GET con query (la app de escritorio: su webview pierde cuerpos de POST)
+	// o POST con JSON (el navegador).
+	if r.Method == http.MethodGet {
+		q := r.URL.Query()
+		body.Text, body.RefWorker, body.RefRel = q.Get("text"), q.Get("ref_worker"), q.Get("ref_rel")
+	} else if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	text := strings.TrimSpace(body.Text)
+	if body.RefWorker != "" {
+		root, err := ws.RepoRootFor(body.RefWorker)
+		if err != nil {
+			writeError(w, http.StatusNotFound, err)
+			return
+		}
+		path := root
+		if body.RefRel != "" {
+			rel, ok := cleanRel(body.RefRel)
+			if !ok {
+				writeError(w, http.StatusBadRequest, errors.New("ruta invalida"))
+				return
+			}
+			path = filepath.Join(root, rel)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			writeError(w, http.StatusNotFound, err)
+			return
+		}
+		kind := "Archivo"
+		if info.IsDir() {
+			kind, path = "Carpeta", path+"/"
+		}
+		if text == "" {
+			text = "Revisa esto."
+		}
+		text += "\n\n" + kind + ": " + path
+	}
+	if err := ws.SessionSend(sess, text); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"ok": "enviado"})
+}
+
 func validSession(workerID, sess string) bool {
 	for _, candidate := range ws.WorkerSessions(workerID) {
 		if candidate == sess {

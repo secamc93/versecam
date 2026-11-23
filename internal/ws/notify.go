@@ -72,3 +72,6 @@ func NotifyTransitions(previous map[string]string, view WorkspaceView) {
 		}
 	}
 }
+
+// Notify: notificacion de escritorio a pedido (MCP de versecam).
+func Notify(summary, body string) { notifySend("normal", summary, body) }
