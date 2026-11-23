@@ -211,41 +211,109 @@ type svcEvidence struct {
 	Ports []int
 }
 
-// serviceEvidence empareja cada proceso que escucha con el servicio dueño de
-// su carpeta. Gana el directorio MAS ESPECIFICO: un servicio declarado en la
-// raiz del worktree no puede quedarse con lo que corre dentro de la carpeta de
-// otro (a la raiz solo se le atribuye lo que corre exactamente ahi).
-func serviceEvidence(root string, defs []ServiceDef) map[string]svcEvidence {
-	dirs := make(map[string]string, len(defs))
+// serviceEvidence empareja cada proceso que escucha con su servicio. owners
+// trae los procesos que viven dentro de la sesion del panel de cada servicio
+// (pid -> servicio): esa es la prueba mas fuerte y gana siempre.
+func serviceEvidence(root string, defs []ServiceDef, owners map[int]string) map[string]svcEvidence {
+	return matchEvidence(root, defs, owners, listeningProcs(), procExeName)
+}
+
+// matchEvidence: para lo que no arranco el panel, gana el directorio MAS
+// ESPECIFICO (un servicio en la raiz del worktree no se queda con lo que corre
+// en la carpeta de otro). Si varios servicios comparten esa carpeta (p.ej.
+// varios simuladores en back/testing) desempata el ejecutable: "siigo-sim" es
+// de "go run ./cmd/siigo-sim". Si sigue ambiguo no se atribuye: mejor sin
+// puerto que con el puerto de otro.
+func matchEvidence(root string, defs []ServiceDef, owners map[int]string, procs []listeningProc, exeOf func(int) string) map[string]svcEvidence {
+	type cand struct{ name, dir, cmd string }
+	cands := make([]cand, 0, len(defs))
+	known := map[string]bool{}
 	for _, def := range defs {
-		dirs[def.Name] = filepath.Clean(filepath.Join(root, def.Dir))
-	}
-	out := map[string]svcEvidence{}
-	for _, proc := range listeningProcs() {
-		cwd := filepath.Clean(proc.CWD)
-		best, bestLen := "", -1
-		for name, dir := range dirs {
-			if !underPath(cwd, dir) {
-				continue
-			}
-			if dir == filepath.Clean(root) && cwd != dir {
-				continue // servicio "raiz": solo lo que corre en la raiz misma
-			}
-			if len(dir) > bestLen {
-				best, bestLen = name, len(dir)
-			}
-		}
-		if best == "" {
+		if def.Remote {
 			continue
 		}
-		found := out[best]
+		cands = append(cands, cand{def.Name, filepath.Clean(filepath.Join(root, def.Dir)), def.Cmd})
+		known[def.Name] = true
+	}
+	cleanRoot := filepath.Clean(root)
+	out := map[string]svcEvidence{}
+	add := func(name string, proc listeningProc) {
+		found := out[name]
 		if found.PID == 0 {
 			found.PID = proc.PID
 		}
 		found.Ports = dedupeInts(append(found.Ports, proc.Ports...))
-		out[best] = found
+		out[name] = found
+	}
+	for _, proc := range procs {
+		if name, ok := owners[proc.PID]; ok && known[name] {
+			add(name, proc)
+			continue
+		}
+		cwd := filepath.Clean(proc.CWD)
+		var tied []cand
+		bestLen := -1
+		for _, c := range cands {
+			if !underPath(cwd, c.dir) {
+				continue
+			}
+			if c.dir == cleanRoot && cwd != c.dir {
+				continue // servicio "raiz": solo lo que corre en la raiz misma
+			}
+			switch {
+			case len(c.dir) > bestLen:
+				tied, bestLen = []cand{c}, len(c.dir)
+			case len(c.dir) == bestLen:
+				tied = append(tied, c)
+			}
+		}
+		if len(tied) == 1 {
+			add(tied[0].name, proc)
+			continue
+		}
+		if len(tied) == 0 {
+			continue
+		}
+		exe := exeOf(proc.PID)
+		pick := ""
+		for _, c := range tied {
+			if cmdRunsExe(c.cmd, exe) {
+				if pick != "" {
+					pick = ""
+					break
+				}
+				pick = c.name
+			}
+		}
+		if pick != "" {
+			add(pick, proc)
+		}
 	}
 	return out
+}
+
+// cmdRunsExe: el comando del servicio nombra al ejecutable (por su ruta o su
+// ultimo segmento: "./cmd/siigo-sim" -> "siigo-sim").
+func cmdRunsExe(cmd, exe string) bool {
+	if exe == "" {
+		return false
+	}
+	for _, field := range strings.Fields(cmd) {
+		if filepath.Base(strings.TrimSuffix(field, "/")) == exe {
+			return true
+		}
+	}
+	return false
+}
+
+// procExeName: nombre del binario del proceso (los de go run viven en un
+// directorio temporal pero conservan el nombre del paquete).
+func procExeName(pid int) string {
+	target, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe")
+	if err != nil {
+		return ""
+	}
+	return filepath.Base(strings.TrimSuffix(target, " (deleted)"))
 }
 
 func dedupeInts(values []int) []int {

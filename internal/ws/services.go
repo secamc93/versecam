@@ -230,8 +230,21 @@ func velSession(worker, service string) string {
 func ServicesForWorker(root string, worker string, defs []ServiceDef, live map[string]bool) []ServiceState {
 	var out []ServiceState
 	dirs := map[string]string{} // servicio -> su carpeta, para leer su configuracion
-	evidence := serviceEvidence(root, defs)
 	snap := snapshotProcs()
+	// Procesos que viven dentro de la sesion del panel de cada servicio: su
+	// puerto es de ese servicio aunque otros compartan la misma carpeta.
+	owners := map[int]string{}
+	for _, def := range defs {
+		if def.Remote || !live[velSession(worker, def.Name)] {
+			continue
+		}
+		if pane, err := strconv.Atoi(strings.TrimSpace(tmuxx.PanePID(velSession(worker, def.Name)))); err == nil {
+			for _, pid := range snap.tree(pane) {
+				owners[pid] = def.Name
+			}
+		}
+	}
+	evidence := serviceEvidence(root, defs, owners)
 	for _, def := range defs {
 		// Las fuentes remotas no son del worktree: produccion es una sola, no
 		// una por rama. Se listan en el principal y punto.
