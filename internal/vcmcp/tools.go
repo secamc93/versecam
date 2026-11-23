@@ -45,6 +45,12 @@ var toolDefs = []toolDef{
 			"branch": str("Rama: si existe se usa, si no se crea desde el HEAD del principal. Por defecto, el nombre del worker."),
 		},
 		[]string{"name"}, toolCreateWorktree},
+	{"start_conversation", "Abre una conversacion de IA NUEVA en otro worktree (o en el tuyo), con el perfil del workspace y el MCP de versecam atado a ese worktree: su navegador, sus servicios y su contexto son los de ese worktree. Usala cuando el usuario pida trabajar o probar algo en otro worktree: no lo hagas desde aqui, que se cruzarian las vistas. El prompt debe ser autocontenido.",
+		map[string]any{
+			"worktree": str("Id del worktree donde abrirla (ver worktrees)."),
+			"prompt":   str("Primer mensaje para la nueva conversacion: tarea completa y autocontenida."),
+		},
+		[]string{"worktree", "prompt"}, toolStartConversation},
 	{"conversations", "Lista las conversaciones de IA activas en todo el workspace (sesion, worktree, estado, tarea, % de contexto). La sesion sirve para read_conversation y send_to_conversation.",
 		nil, nil, toolConversations},
 	{"read_conversation", "Lee las ultimas lineas de la pantalla de otra conversacion (lo que el agente esta mostrando o respondio).",
@@ -333,6 +339,29 @@ func toolCreateWorktree(s *server, args map[string]any) (string, error) {
 		fmt.Fprintf(&b, "  %s  rama %s\n", p.Name, orDash(p.Branch))
 	}
 	return b.String(), nil
+}
+
+func toolStartConversation(s *server, args map[string]any) (string, error) {
+	id, entry, err := s.target(args)
+	if err != nil {
+		return "", err
+	}
+	prompt := argStr(args, "prompt")
+	if prompt == "" {
+		return "", errors.New("falta prompt")
+	}
+	// Igual que el boton del panel: si ya hay un agente, otra pestaña (-2, -3...).
+	base := ws.AgentSession(id)
+	sess := base
+	for i := 2; tmuxx.HasSession(sess); i++ {
+		sess = fmt.Sprintf("%s-%d", base, i)
+	}
+	header := fmt.Sprintf("[abierta por %s desde el worktree %s] ", orDash(s.self), s.worker)
+	if err := ws.AgentStart(sess, entry.Root, header+prompt, "", id); err != nil {
+		return "", err
+	}
+	_ = uievents.Push(s.ws, uievents.Event{Kind: "agent", Worker: id, Note: "nueva conversacion de IA: " + sess})
+	return fmt.Sprintf("conversacion %s abierta en el worktree %s (%s). Seguila con read_conversation / send_to_conversation.", sess, id, entry.Root), nil
 }
 
 func toolConversations(s *server, _ map[string]any) (string, error) {

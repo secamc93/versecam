@@ -2590,6 +2590,8 @@ async function handleUIEvent(ev) {
     if (state.selected !== ev.worker) selectWorker(ev.worker);
     if (!br.open) toggleBrowser();
     msg(`${who}: ${ev.note || "te muestra " + ev.url}`);
+  } else if (ev.kind === "agent") {
+    msg(`${ev.note || "nueva conversacion"} en ${w.ticket || w.id}${state.selected !== ev.worker ? " (Ctrl+J/K para ir)" : ""}`);
   } else if (ev.kind === "browse") {
     // La IA esta probando con el navegador de su worktree. Si estas mirando ese
     // worktree se abre BR (acoplado, con su entorno); si estas en otro solo se
