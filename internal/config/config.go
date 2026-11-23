@@ -160,6 +160,13 @@ func InitWorkspace(ws Workspace) {
 	WorkersDir = joinRoot(ws.WorkersDir, "workers")
 	ManifestPath = joinRoot(ws.Manifest, "")
 	ServicesConf = joinRoot(ws.ServicesConf, "")
+	// Sin services_conf, cada proyecto declara sus servicios en su propia raiz
+	// (.vel-services.conf): no hace falta tocar la config de versecam.
+	if ServicesConf == "" {
+		if def := filepath.Join(ws.Root, ".vel-services.conf"); fileExists(def) {
+			ServicesConf = def
+		}
+	}
 	RemoteConf = joinRoot(ws.RemoteConf, "")
 	mcpConfPath = joinRoot(ws.MCPConf, ".mcp.json")
 	VelBin = joinRoot(ws.VelBin, "")
@@ -414,4 +421,9 @@ func ResolveProfile(worker string) (cmd string, env map[string]string) {
 		}
 	}
 	return "claude", AgentEnv
+}
+
+func fileExists(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir()
 }

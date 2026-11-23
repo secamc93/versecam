@@ -85,6 +85,17 @@ func CreateTicketWorktree(name string) error {
 // worktree dentro de workers/<name>/<repo>, todos en la rama <name>. Sin repos
 // el worker nace vacio (flujo de ticket: se llenan despues).
 func CreateWorktree(name string, repos []string) error {
+	return CreateWorktreeOnBranch(name, repos, "")
+}
+
+// CreateWorktreeOnBranch es CreateWorktree con rama explicita (p.ej.
+// "fase-5/siigo-conexion"): se usa la existente o se crea desde el HEAD del
+// principal. Vacia = la rama se llama como el worker. Todo worker nace dentro
+// del workspace (WorkersDir), nunca en una carpeta hermana ni fuera del proyecto.
+func CreateWorktreeOnBranch(name string, repos []string, branch string) error {
+	if branch == "" {
+		branch = name
+	}
 	if !workerNameRe.MatchString(name) {
 		return errors.New("nombre de worker invalido: " + name)
 	}
@@ -95,25 +106,56 @@ func CreateWorktree(name string, repos []string) error {
 		}
 	}
 	if config.ManifestPath != "" {
-		return createManifestWorktree(name, repos)
+		return createManifestWorktree(name, repos, branch)
 	}
-	dest := filepath.Join(filepath.Dir(config.PrincipalDir),
-		filepath.Base(config.PrincipalDir)+"-workers", name)
-	out, err := execx.RunTimeout(60*time.Second, config.PrincipalDir,
-		"git", "worktree", "add", "-b", name, dest)
-	if err != nil && strings.Contains(out, "already exists") {
-		out, err = execx.RunTimeout(60*time.Second, config.PrincipalDir,
-			"git", "worktree", "add", dest, name)
+	// Sin manifiesto el principal es el repo: el worker va en su workers/ y esa
+	// carpeta se excluye del git del principal para que no salga como cambio.
+	if err := excludeWorkersDir(config.PrincipalDir); err != nil {
+		return err
 	}
+	_, err = addWorktree(config.PrincipalDir, filepath.Join(config.WorkersDir, name), branch)
+	return err
+}
+
+// excludeWorkersDir agrega WorkersDir al .git/info/exclude del repo si cae
+// dentro de el (idempotente). Sin esto los worktrees aparecen como archivos
+// sin seguimiento del principal.
+func excludeWorkersDir(repo string) error {
+	rel, err := filepath.Rel(repo, config.WorkersDir)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return nil
+	}
+	gitDir := filepath.Join(repo, ".git")
+	if fi, err := os.Stat(gitDir); err != nil || !fi.IsDir() {
+		return nil
+	}
+	path := filepath.Join(gitDir, "info", "exclude")
+	line := "/" + filepath.ToSlash(rel) + "/"
+	raw, _ := os.ReadFile(path)
+	for _, l := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(l) == line {
+			return nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return errors.New(strings.TrimSpace(out))
+		return err
 	}
-	return nil
+	defer f.Close()
+	prefix := ""
+	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+		prefix = "\n"
+	}
+	_, err = f.WriteString(prefix + line + "\n")
+	return err
 }
 
 // createManifestWorktree agrega la entrada al manifiesto vel preservando
 // intactas las demas (se parsea como RawMessage: solo se toca la nueva).
-func createManifestWorktree(name string, repos []string) error {
+func createManifestWorktree(name string, repos []string, branch string) error {
 	known := map[string]bool{}
 	for _, repo := range PrincipalRepos() {
 		known[repo] = true
@@ -138,11 +180,11 @@ func createManifestWorktree(name string, repos []string) error {
 	}
 	projects := []config.WorktreeProject{}
 	for _, repo := range repos {
-		branch, err := addWorktree(filepath.Join(config.PrincipalDir, repo), filepath.Join(root, repo), name)
+		got, err := addWorktree(filepath.Join(config.PrincipalDir, repo), filepath.Join(root, repo), branch)
 		if err != nil {
 			return errors.New(repo + ": " + err.Error())
 		}
-		projects = append(projects, config.WorktreeProject{Name: repo, Mode: "rw", Branch: branch})
+		projects = append(projects, config.WorktreeProject{Name: repo, Mode: "rw", Branch: got})
 	}
 	entry, err := json.Marshal(map[string]any{
 		"root": root, "projects": projects,
