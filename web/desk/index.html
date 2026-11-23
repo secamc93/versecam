@@ -573,7 +573,8 @@
   .right.docked > #br-split { display: block; grid-column: 2; grid-row: 1 / 3; cursor: col-resize; background: var(--line); transition: background .12s; }
   .right.docked > #br-split:hover, .right.docked > #br-split.drag { background: var(--cyan); }
   .right.docked > #browser.open { position: relative; inset: auto; grid-column: 3; grid-row: 1 / 3; z-index: 1; min-width: 0; }
-  .right.docked > #browser .br-agent, .right.docked > #browser .exp-wts { display: none; }
+  .right.docked > #browser .br-agent { display: none; }
+  .right.docked > #browser .exp-wts { padding-top: 5px; padding-bottom: 5px; overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; }
   body.br-dragging, body.br-dragging * { cursor: col-resize !important; user-select: none !important; }
   /* Entorno del worktree bajo el navegador (modo testing): que corre, en que
      puerto y con que base, para ver sobre que esta probando la IA. */
@@ -2546,6 +2547,9 @@ function browserKey(e) {
   if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "l") { e.preventDefault(); url.focus(); return true; }
   if (!br.focus) return false;
   if (e.ctrlKey && e.shiftKey) return false; // atajos del panel
+  // Ctrl+J/K cambian de worktree aunque la pagina tenga el teclado: el
+  // navegador acoplado sigue al worktree elegido.
+  if (e.ctrlKey && !e.altKey && ["j", "k"].includes(e.key.toLowerCase())) { setBrFocus(false); return false; }
   e.preventDefault(); e.stopPropagation();
   if (e.key === "Escape" && !e.shiftKey) { setBrFocus(false); return true; }
   if (e.ctrlKey && e.key.toLowerCase() === "v") {
