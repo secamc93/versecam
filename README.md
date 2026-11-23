@@ -434,6 +434,18 @@ explorador de archivos a la derecha cuando se abre con `d`.
 - Cada agente del worker se lista con su animacion de progreso, su % de
   contexto (leido de la statusline de Claude, con fallback al transcript) y
   la tarea que esta trabajando, actualizandose en vivo.
+- La tarjeta muestra la lista de tareas que el agente va tachando (`tareas
+  4/7`, la que corre en cyan y las hechas tachadas). No se lee de la
+  pantalla: sale del transcript de la sesion, asi que sigue ahi cuando el CLI
+  ya la borro de su TUI y no se rompe cada vez que Claude cambia como la
+  pinta. En las tarjetas que no estan seleccionadas se ve solo el contador y
+  la tarea en curso. Cada claude se ata a SU conversacion por el directorio
+  `/tmp/claude-<uid>/<proyecto>/<sesion>` que nace con el proceso, asi que dos
+  claude sobre la misma raiz no se mezclan.
+- Si el unico claude que usa tareas es uno **suelto** (abierto a mano en una
+  terminal, fuera de tmux), la tarjeta muestra igual su lista marcada como
+  `suelto` y aparece el chip `1 suelto`. Su pantalla no se puede pintar (no
+  hay pane que capturar), pero al menos se ve en que anda.
 - La tarjeta del worktree lista SUS terminales, una por viñeta y con la misma
   etiqueta que las pestañas (`IA 1`, `IA 2`, `sh 1`): punto verde el que esta
   trabajando, y resaltada la que estas mirando en ese momento. Se puede hacer

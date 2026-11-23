@@ -227,6 +227,12 @@ func autoProfiles() []AgentProfile {
 	} else if _, err := os.Stat(filepath.Join(home, ".kimi-code", "bin", "kimi")); err == nil {
 		out = append(out, AgentProfile{Name: "kimi", Cmd: filepath.Join(home, ".kimi-code", "bin", "kimi")})
 	}
+	if _, err := exec.LookPath("codex"); err == nil {
+		out = append(out, AgentProfile{Name: "codex", Cmd: "codex"})
+	} else if matches, _ := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin", "codex")); len(matches) > 0 {
+		sort.Strings(matches)
+		out = append(out, AgentProfile{Name: "codex", Cmd: matches[len(matches)-1]})
+	}
 	return out
 }
 

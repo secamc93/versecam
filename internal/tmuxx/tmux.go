@@ -147,7 +147,15 @@ func ScreenAndCursor(session string) (lines []string, x, y int, visible bool) {
 	head, rest, _ := strings.Cut(out, "\n")
 	var flag int
 	fmt.Sscan(strings.TrimSpace(head), &x, &y, &flag)
-	return strings.Split(rest, "\n"), x, y, flag == 1
+	lines = strings.Split(rest, "\n")
+	// capture-pane cierra la ultima fila con un salto de linea, asi que un
+	// pane de 52 filas llega con 53 elementos y el ultimo vacio. Sin quitarlo
+	// la pantalla mide una fila de mas que el visor y al anclarla abajo se
+	// pierde la primera.
+	if n := len(lines); n > 0 && lines[n-1] == "" {
+		lines = lines[:n-1]
+	}
+	return lines, x, y, flag == 1
 }
 
 var sgrPattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)

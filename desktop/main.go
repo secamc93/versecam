@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,47 @@ import (
 	"versecam/internal/ws"
 	webassets "versecam/web"
 )
+
+// traceHTTP registra cada peticion del webview cuando VERSECAM_TRACE_HTTP=1.
+// El asset server de Wails se come los errores: sin esto, una peticion que
+// falla solo se ve como un "Load failed" en el panel, sin pista de si llego
+// al mux ni con que estado salio.
+func traceHTTP(next http.Handler) http.Handler {
+	if os.Getenv("VERSECAM_TRACE_HTTP") != "1" {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			if problem := recover(); problem != nil {
+				fmt.Fprintf(os.Stderr, "[trace] %s %s PANIC %v\n", r.Method, r.URL.Path, problem)
+				panic(problem)
+			}
+			fmt.Fprintf(os.Stderr, "[trace] %s %s -> %d en %v\n",
+				r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond))
+		}()
+		next.ServeHTTP(rec, r)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (rec *statusRecorder) WriteHeader(status int) {
+	rec.status = status
+	rec.ResponseWriter.WriteHeader(status)
+}
+
+// Flush: el stream SSE del panel lo necesita; sin el, el envoltorio del trace
+// dejaria la terminal remota sin refrescos.
+func (rec *statusRecorder) Flush() {
+	if flusher, ok := rec.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
 
 // detachEnv marca al proceso ya desprendido: el hijo lo ve y sigue derecho.
 // terminalEnv le cuenta al hijo si al padre lo lanzaron desde una shell, dato
@@ -151,9 +193,9 @@ func main() {
 		Height: 950,
 		AssetServer: &assetserver.Options{
 			Assets:  deskFS,
-			Handler: webui.Mux(webassets.FS), // /api/* cae aqui
+			Handler: traceHTTP(webui.Mux(webassets.FS)), // /api/* cae aqui
 		},
-		BackgroundColour: &options.RGBA{R: 5, G: 6, B: 13, A: 255},
+		BackgroundColour: &options.RGBA{R: 23, G: 24, B: 28, A: 255},
 		Linux: &linux.Options{
 			// El mismo logo del lanzador, ahora tambien como icono de la
 			// ventana: es lo que pinta la barra de tareas / el dock cuando no

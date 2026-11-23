@@ -25,19 +25,21 @@ import (
 	"versecam/internal/ws"
 )
 
-// Paleta cyberpunk del panel web (web/index.html) en truecolor ANSI.
+// Paleta de terminal neutra (la misma del panel web) en truecolor ANSI.
 const (
 	ansiReset   = "\x1b[0m"
 	ansiBold    = "\x1b[1m"
-	ansiDim     = "\x1b[38;2;95;112;153m"  // muted azul acero
-	ansiGreen   = "\x1b[38;2;166;255;43m"  // lime neon
-	ansiYellow  = "\x1b[38;2;255;179;0m"   // amber
-	ansiRed     = "\x1b[38;2;255;51;85m"   // rojo neon
-	ansiCyan    = "\x1b[38;2;0;240;255m"   // cyan neon
-	ansiMagenta = "\x1b[38;2;255;43;214m"  // magenta neon
-	ansiText    = "\x1b[38;2;200;214;240m" // texto base
-	ansiSep     = "\x1b[38;2;29;43;77m"    // lineas del marco
-	ansiCursor  = "\x1b[48;2;0;240;255m\x1b[38;2;5;6;13m \x1b[0m"
+	ansiDim     = "\x1b[38;2;157;157;157m" // gris
+	ansiGreen   = "\x1b[38;2;35;209;139m"  // verde
+	ansiYellow  = "\x1b[38;2;245;197;66m"  // amarillo
+	ansiRed     = "\x1b[38;2;241;76;76m"   // rojo
+	ansiCyan    = "\x1b[38;2;41;184;219m"  // cian
+	ansiMagenta = "\x1b[38;2;214;112;214m" // magenta
+	ansiText    = "\x1b[38;2;229;229;229m" // texto base
+	ansiBlue    = "\x1b[38;2;59;142;234m"  // seleccion
+	ansiWhite   = "\x1b[38;2;255;255;255m"
+	ansiSep     = "\x1b[38;2;68;68;68m" // lineas del marco
+	ansiCursor  = "\x1b[48;2;229;229;229m\x1b[38;2;30;30;30m \x1b[0m"
 	ansiMarkBG  = "\x1b[48;2;18;72;36m" // fondo verde de linea traida por la rama
 	ansiBGOff   = "\x1b[49m"
 )
@@ -57,6 +59,20 @@ const (
 	boxBR = "\u256f"
 	boxH  = "\u2500"
 	boxV  = "\u2502"
+)
+
+// Glifos de la lista de tareas del agente (escapes por la misma regla de
+// arriba): hecha, en curso y pendiente.
+const (
+	taskDone    = "\u2714"
+	taskCurrent = "\u25fc"
+	taskOpen    = "\u25fb"
+	// SGR 9: tachado. Es como Claude pinta las tareas cumplidas y es lo que
+	// hace legible la lista de un vistazo.
+	ansiStrike = "\x1b[9m"
+	// taskLines es cuantas tareas caben en una tarjeta sin comerse la lista de
+	// workers; si hay mas, la ventana se corre hasta la que esta en curso.
+	taskLines = 5
 )
 
 const (
@@ -169,6 +185,7 @@ type tuiApp struct {
 	sizedSess    string
 	sizedW       int
 	sizedH       int
+	sizedAt      time.Time
 	cursorSeq    string
 	frame        int
 	cachedRows   int
@@ -399,7 +416,7 @@ func (reader *stdinReader) unpause() {
 // reescriben a truecolor con contraste real (blanco puro vs gris apagado).
 var paneContrast = strings.NewReplacer(
 	"\x1b[97m", "\x1b[38;2;255;255;255m",
-	"\x1b[37m", "\x1b[38;2;100;115;145m",
+	"\x1b[37m", "\x1b[38;2;170;170;170m",
 )
 
 // paneMonitor captura la sesion del panel derecho en su propia goroutine para
@@ -1450,6 +1467,18 @@ func padRight(s string, width int) string {
 	return s + strings.Repeat(" ", width-len(s))
 }
 
+// elapsedLabel: los turnos largos se cuentan en minutos, no en "913s".
+func elapsedLabel(seconds int) string {
+	switch {
+	case seconds >= 3600:
+		return fmt.Sprintf("%dh %dm", seconds/3600, (seconds%3600)/60)
+	case seconds >= 60:
+		return fmt.Sprintf("%dm %ds", seconds/60, seconds%60)
+	default:
+		return fmt.Sprintf("%ds", seconds)
+	}
+}
+
 func agentStatusLabel(agent ws.AgentState, frame int) string {
 	switch agent.Status {
 	case "working":
@@ -1458,7 +1487,7 @@ func agentStatusLabel(agent ws.AgentState, frame int) string {
 			label += " " + agent.Activity
 		}
 		if agent.ElapsedSec > 0 {
-			label += fmt.Sprintf(" %ds", agent.ElapsedSec)
+			label += " " + elapsedLabel(agent.ElapsedSec)
 		}
 		return agentSpinner(frame) + " " + ansiGreen + label + ansiReset
 	case "waiting":
@@ -1993,27 +2022,23 @@ func miniStatus(agent ws.AgentState, frame int) string {
 // Tonos oscuros para que el texto siga legible encima.
 func cardTint(status string, selected bool) (r, g, b int, ok bool) {
 	if selected {
-		return 46, 12, 42, true // magenta profundo
+		return 58, 58, 62, true // gris de seleccion
 	}
 	switch status {
 	case "working":
-		return 8, 50, 58, true // teal
+		return 16, 52, 62, true // cian apagado
 	case "waiting":
-		return 54, 38, 8, true // ambar
+		return 62, 50, 14, true // amarillo apagado
 	case "sin agente":
-		return 54, 14, 20, true // rojo vino
+		return 66, 22, 22, true // rojo apagado
 	}
 	return 0, 0, 0, false // apagada: sin fondo
 }
 
-// waveTable: intensidades del degradado que recorre la tarjeta de arriba a
-// abajo; el frame lo desplaza y el fondo "respira" en movimiento.
-var waveTable = []int{55, 62, 72, 84, 94, 100, 94, 84, 72, 62}
-
-func waveBG(baseR, baseG, baseB, frame, row int) string {
-	factor := waveTable[(row*2+frame/2)%len(waveTable)]
-	return fmt.Sprintf("\x1b[48;2;%d;%d;%dm",
-		baseR*factor/100, baseG*factor/100, baseB*factor/100)
+// waveBG: fondo plano de la tarjeta (estilo terminal, sin animacion).
+// frame y row se conservan para no tocar a los llamadores.
+func waveBG(baseR, baseG, baseB, _, _ int) string {
+	return fmt.Sprintf("\x1b[48;2;%d;%d;%dm", baseR, baseG, baseB)
 }
 
 func (app *tuiApp) workerLines(worker ws.WorkerSummary, index, leftW int) []string {
@@ -2021,8 +2046,8 @@ func (app *tuiApp) workerLines(worker ws.WorkerSummary, index, leftW int) []stri
 	marker := "  "
 	nameColor := ansiText
 	if selected {
-		marker = ansiMagenta + "> " + ansiReset
-		nameColor = ansiBold + ansiCyan
+		marker = ansiBlue + "> " + ansiReset
+		nameColor = ansiBold + ansiWhite
 	}
 	speakTag := ""
 	if label, on := voice.CurrentSpeaking(); on && label != "" && label == worker.Ticket {
@@ -2072,7 +2097,7 @@ func (app *tuiApp) workerLines(worker ws.WorkerSummary, index, leftW int) []stri
 		}
 	}
 	if selected {
-		frameColor = ansiBold + ansiMagenta
+		frameColor = ansiBold + ansiBlue
 	}
 	if faded && !selected {
 		nameColor = ansiDim
@@ -2133,6 +2158,8 @@ func (app *tuiApp) workerLines(worker ws.WorkerSummary, index, leftW int) []stri
 			content = append(content, titleColor+seg+ansiReset)
 		}
 	}
+	cardTasks, looseTasks := workerTasks(worker)
+	content = append(content, taskRows(cardTasks, inner, selected, looseTasks)...)
 
 	cardTitle := " " + marker + nameColor + worker.Ticket + ansiReset + " " + statusStr + speakTag + " "
 	cardTitle = clipANSI(cardTitle, leftW-5)
@@ -2163,6 +2190,80 @@ func (app *tuiApp) workerLines(worker ws.WorkerSummary, index, leftW int) []stri
 	}
 	out = append(out, ansiSep+boxBL+strings.Repeat(boxH, leftW-2)+boxBR+ansiReset)
 	return out
+}
+
+// workerTasks: la lista que el agente del worker va tachando. Si el worker
+// tiene varias pestañas, la del agente principal manda y si esa no usa tareas
+// se busca la primera que si. Como ultimo recurso valen las de un claude
+// suelto (fuera de tmux) abierto en la misma raiz: de ese no hay pantalla que
+// mostrar, asi que su lista es lo unico que cuenta que esta haciendo.
+func workerTasks(worker ws.WorkerSummary) (tasks []ws.Task, loose bool) {
+	if len(worker.Agent.Tasks) > 0 {
+		return worker.Agent.Tasks, false
+	}
+	for _, agent := range worker.Agents {
+		if len(agent.Tasks) > 0 {
+			return agent.Tasks, false
+		}
+	}
+	for _, external := range worker.Externals {
+		if len(external.Tasks) > 0 {
+			return external.Tasks, true
+		}
+	}
+	return nil, false
+}
+
+// taskRows pinta la lista dentro de la tarjeta. En la tarjeta seleccionada
+// caben taskLines tareas (la ventana se corre para que la que esta en curso
+// nunca quede fuera); en las demas solo el contador y la que corre ahora, que
+// es lo unico que se mira de reojo.
+func taskRows(tasks []ws.Task, inner int, selected, loose bool) []string {
+	if len(tasks) == 0 || inner < 8 {
+		return nil
+	}
+	done, total, _ := ws.TaskProgress(tasks)
+	head := ansiDim + fmt.Sprintf("tareas %d/%d", done, total) + ansiReset
+	if loose {
+		head += ansiCyan + " suelto" + ansiReset
+	}
+	rows := []string{head}
+
+	current := -1
+	for i, task := range tasks {
+		if task.Status == "in_progress" {
+			current = i
+			break
+		}
+	}
+	first, last := 0, len(tasks)
+	if !selected {
+		if current < 0 {
+			return rows
+		}
+		first, last = current, current+1
+	} else if len(tasks) > taskLines {
+		first = current - 1 // una de contexto antes de la que corre
+		if first > len(tasks)-taskLines {
+			first = len(tasks) - taskLines
+		}
+		if first < 0 {
+			first = 0
+		}
+		last = first + taskLines
+	}
+
+	for _, task := range tasks[first:last] {
+		glyph, color := taskOpen, ansiText
+		switch task.Status {
+		case "completed":
+			glyph, color = taskDone, ansiDim+ansiStrike
+		case "in_progress":
+			glyph, color = taskCurrent, ansiCyan
+		}
+		rows = append(rows, clipANSI(color+glyph+" "+task.Subject, inner))
+	}
+	return rows
 }
 
 func compactStatus(worker ws.WorkerSummary, frame int) string {
@@ -2219,6 +2320,18 @@ func (app *tuiApp) ensureTermSize(sess string, w, h int) {
 	}
 	_, _ = tmuxx.Run("resize-window", "-t", sess, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h))
 	app.sizedSess, app.sizedW, app.sizedH = sess, w, h
+	app.sizedAt = time.Now()
+}
+
+// resizeAgain vuelve a pedir el tamano cuando la pantalla no llega con las
+// filas pedidas: alguien mas (otra ventana del panel, una terminal atada) le
+// cambio el window por debajo. Se reintenta cada 2s como mucho para no lanzar
+// un tmux por frame cuando el resize no puede prender.
+func (app *tuiApp) resizeAgain(rows, want int) {
+	if rows == want || time.Since(app.sizedAt) < 2*time.Second {
+		return
+	}
+	app.sizedSess = ""
 }
 
 // rightPaneSession resuelve que sesion se muestra a la derecha: el agente si
@@ -2271,8 +2384,8 @@ func (app *tuiApp) cycleTab(delta int) {
 // activa en cyan solido, las demas en gris sobre fondo oscuro, y un [+]
 // recordando que n abre otra.
 const (
-	tabActiveStyle   = "\x1b[48;2;0;240;255m\x1b[38;2;5;6;13m"
-	tabInactiveStyle = "\x1b[48;2;16;26;48m\x1b[38;2;95;112;153m"
+	tabActiveStyle   = "\x1b[48;2;41;184;219m\x1b[38;2;30;30;30m"
+	tabInactiveStyle = "\x1b[48;2;45;45;45m\x1b[38;2;157;157;157m"
 )
 
 func (app *tuiApp) tabsBar(worker *ws.WorkerSummary, active string) string {
@@ -2475,7 +2588,7 @@ func (app *tuiApp) speakLastReply() {
 		app.message = "este worker no tiene sesiones que leer"
 		return
 	}
-	reply := ws.ParseReply(tmuxx.Capture(sess, 400))
+	reply := ws.ParseReplyForSpeech(tmuxx.Capture(sess, 400))
 	if reply == "" {
 		app.message = "la pestaña activa no tiene respuesta que leer"
 		return
@@ -2677,8 +2790,19 @@ func (app *tuiApp) renderList(fw *frameWriter) {
 		for i, line := range snap.lines {
 			midBody[i] = paneContrast.Replace(line)
 		}
-		if app.focusRight && !app.diffMode && snap.curVis && snap.curY < termH && snap.curX < midW && snap.curY < len(midBody) {
-			midBody[snap.curY] = overlayCursor(midBody[snap.curY], snap.curX, shipGlyph)
+		// Si el window de tmux quedo mas alto que el visor (el resize todavia
+		// no prendio, o hay otro cliente atado imponiendo su tamano) se recorta
+		// por ARRIBA: abajo viven la lista de tareas, el prompt y la
+		// statusline, que es justo lo que no se puede perder. Es lo mismo que
+		// hace la app de escritorio (web/desk/index.html).
+		app.resizeAgain(len(snap.lines), termH)
+		cursorY := snap.curY
+		if extra := len(midBody) - termH; extra > 0 {
+			midBody = midBody[extra:]
+			cursorY -= extra
+		}
+		if app.focusRight && !app.diffMode && snap.curVis && cursorY >= 0 && cursorY < len(midBody) && snap.curX < midW {
+			midBody[cursorY] = overlayCursor(midBody[cursorY], snap.curX, shipGlyph)
 		}
 	} else {
 		app.monitor.watch("", false)

@@ -77,6 +77,14 @@ var workerNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // vacio y los repos se agregan cuando el analisis aclare cuales toca. Sin
 // manifiesto, git worktree con rama nueva (el repo es el proyecto).
 func CreateTicketWorktree(name string) error {
+	return CreateWorktree(name, nil)
+}
+
+// CreateWorktree crea un worker. Con manifiesto, repos (rutas relativas al
+// principal, p.ej. "back/komerza-api") son los repos que nacen como git
+// worktree dentro de workers/<name>/<repo>, todos en la rama <name>. Sin repos
+// el worker nace vacio (flujo de ticket: se llenan despues).
+func CreateWorktree(name string, repos []string) error {
 	if !workerNameRe.MatchString(name) {
 		return errors.New("nombre de worker invalido: " + name)
 	}
@@ -87,7 +95,7 @@ func CreateTicketWorktree(name string) error {
 		}
 	}
 	if config.ManifestPath != "" {
-		return createManifestWorktree(name)
+		return createManifestWorktree(name, repos)
 	}
 	dest := filepath.Join(filepath.Dir(config.PrincipalDir),
 		filepath.Base(config.PrincipalDir)+"-workers", name)
@@ -105,7 +113,16 @@ func CreateTicketWorktree(name string) error {
 
 // createManifestWorktree agrega la entrada al manifiesto vel preservando
 // intactas las demas (se parsea como RawMessage: solo se toca la nueva).
-func createManifestWorktree(name string) error {
+func createManifestWorktree(name string, repos []string) error {
+	known := map[string]bool{}
+	for _, repo := range PrincipalRepos() {
+		known[repo] = true
+	}
+	for _, repo := range repos {
+		if !known[repo] {
+			return errors.New("repo desconocido en el principal: " + repo)
+		}
+	}
 	entries := map[string]json.RawMessage{}
 	raw, err := os.ReadFile(config.ManifestPath)
 	if err == nil {
@@ -119,7 +136,18 @@ func createManifestWorktree(name string) error {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err
 	}
-	entry, err := json.Marshal(map[string]any{"root": root, "projects": []any{}})
+	projects := []config.WorktreeProject{}
+	for _, repo := range repos {
+		branch, err := addWorktree(filepath.Join(config.PrincipalDir, repo), filepath.Join(root, repo), name)
+		if err != nil {
+			return errors.New(repo + ": " + err.Error())
+		}
+		projects = append(projects, config.WorktreeProject{Name: repo, Mode: "rw", Branch: branch})
+	}
+	entry, err := json.Marshal(map[string]any{
+		"root": root, "projects": projects,
+		"created_at": time.Now().Format(time.RFC3339),
+	})
 	if err != nil {
 		return err
 	}
@@ -129,6 +157,35 @@ func createManifestWorktree(name string) error {
 		return err
 	}
 	return os.WriteFile(config.ManifestPath, out, 0o644)
+}
+
+// addWorktree crea dst como git worktree de src en la rama branch (nueva
+// desde el HEAD del principal, o la existente si ya estaba creada).
+func addWorktree(src, dst, branch string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
+	}
+	out, err := execx.RunTimeout(60*time.Second, src, "git", "worktree", "add", "-b", branch, dst)
+	if err != nil && strings.Contains(out, "already exists") {
+		out, err = execx.RunTimeout(60*time.Second, src, "git", "worktree", "add", dst, branch)
+	}
+	if err != nil {
+		return "", errors.New(strings.TrimSpace(out))
+	}
+	return branch, nil
+}
+
+// PrincipalRepos: los repos git del principal como rutas relativas
+// ("." si el principal mismo es el repo).
+func PrincipalRepos() []string {
+	var out []string
+	for _, repo := range workspaceRepos(config.PrincipalDir) {
+		rel, err := filepath.Rel(config.PrincipalDir, repo)
+		if err == nil {
+			out = append(out, rel)
+		}
+	}
+	return out
 }
 
 func splitWorkerID(id string) (ticket, description string) {
@@ -149,23 +206,10 @@ func splitWorkerID(id string) (ticket, description string) {
 // para que el resto del panel no tenga que tratarlo como caso especial.
 func principalEntry() config.WorktreeEntry {
 	entry := config.WorktreeEntry{Root: config.WSRoot}
-	names, err := os.ReadDir(config.PrincipalDir)
-	if err != nil {
-		return entry
-	}
-	for _, item := range names {
-		if !item.IsDir() {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(config.PrincipalDir, item.Name(), ".git")); err != nil {
-			continue
-		}
-		entry.Projects = append(entry.Projects, config.WorktreeProject{Name: item.Name(), Mode: "rw"})
-	}
-	// Si el root mismo es un repo (workspace de un solo repo),
-	// se lista como proyecto "." para ver su rama y estado git.
-	if _, err := os.Stat(filepath.Join(config.PrincipalDir, ".git")); err == nil {
-		entry.Projects = append(entry.Projects, config.WorktreeProject{Name: ".", Mode: "rw"})
+	// Repos directos (principal/api) o anidados (back/komerza-api); si el
+	// root mismo es el repo, queda como proyecto "." para ver rama y estado.
+	for _, repo := range PrincipalRepos() {
+		entry.Projects = append(entry.Projects, config.WorktreeProject{Name: repo, Mode: "rw"})
 	}
 	return entry
 }
@@ -197,16 +241,61 @@ func AllEntries() (map[string]config.WorktreeEntry, error) {
 
 func gitWorktreeEntries() map[string]config.WorktreeEntry {
 	out := map[string]config.WorktreeEntry{}
-	if _, err := os.Stat(filepath.Join(config.PrincipalDir, ".git")); err != nil {
-		return out
+	for _, repo := range workspaceRepos(config.PrincipalDir) {
+		addRepoWorktrees(out, repo)
 	}
-	raw, err := execx.RunTimeout(10*time.Second, config.PrincipalDir, "git", "worktree", "list", "--porcelain")
+	return out
+}
+
+// workspaceRepos: si la raiz es un repo git, solo ella. Si no (workspace con
+// varios repos, p.ej. back/x, front/y, monorepos/z), los repos de adentro
+// hasta 2 niveles de profundidad. Solo cuenta .git como directorio: un .git
+// archivo es un worktree, no un repo principal.
+func workspaceRepos(root string) []string {
+	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
+		return []string{root}
+	}
+	var repos []string
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		if depth > 2 {
+			return
+		}
+		items, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, it := range items {
+			name := it.Name()
+			if !it.IsDir() || strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" {
+				continue
+			}
+			sub := filepath.Join(dir, name)
+			if sub == config.WorkersDir {
+				continue
+			}
+			if fi, err := os.Stat(filepath.Join(sub, ".git")); err == nil && fi.IsDir() {
+				repos = append(repos, sub)
+				continue
+			}
+			walk(sub, depth+1)
+		}
+	}
+	walk(root, 1)
+	return repos
+}
+
+// addRepoWorktrees agrega los worktrees secundarios de un repo (no el
+// checkout principal ni los que ya no existen en disco).
+func addRepoWorktrees(out map[string]config.WorktreeEntry, repo string) {
+	raw, err := execx.RunTimeout(10*time.Second, repo, "git", "worktree", "list", "--porcelain")
 	if err != nil {
-		return out
+		return
 	}
 	var path, branch string
 	flush := func() {
-		if path != "" && path != config.PrincipalDir {
+		_, statErr := os.Stat(path)
+		if path != "" && path != config.PrincipalDir && path != repo && statErr == nil {
 			out[filepath.Base(path)] = config.WorktreeEntry{
 				Root:     path,
 				Projects: []config.WorktreeProject{{Name: ".", Mode: "rw", Branch: branch}},
@@ -224,7 +313,6 @@ func gitWorktreeEntries() map[string]config.WorktreeEntry {
 		}
 	}
 	flush()
-	return out
 }
 
 // localDatabases lista las databases del contenedor local de una sola vez.

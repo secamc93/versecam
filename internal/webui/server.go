@@ -56,6 +56,7 @@ func Mux(static fs.FS) *http.ServeMux {
 
 	mux.HandleFunc("GET /api/profiles", handleProfiles)
 	mux.HandleFunc("GET /api/worktrees/create", handleWorktreeCreate)
+	mux.HandleFunc("GET /api/worktrees/repos", handleWorktreeRepos)
 	mux.HandleFunc("GET /api/workers/{id}/tickets/add", handleWorkerTicketAdd)
 	mux.HandleFunc("GET /api/workers/{id}/shell/start", handleShellStart)
 
@@ -153,11 +154,26 @@ func handleWorktreeCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("falta el nombre"))
 		return
 	}
-	if err := ws.CreateTicketWorktree(name); err != nil {
+	var repos []string
+	for _, repo := range strings.Split(r.URL.Query().Get("repos"), ",") {
+		if repo = strings.TrimSpace(repo); repo != "" {
+			repos = append(repos, repo)
+		}
+	}
+	if err := ws.CreateWorktree(name, repos); err != nil {
 		writeError(w, http.StatusConflict, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"ok": "worktree creado", "worker": name})
+}
+
+// handleWorktreeRepos lista los repos del principal que puede llevar un
+// worker nuevo (?repos= de /api/worktrees/create).
+func handleWorktreeRepos(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"repos":    ws.PrincipalRepos(),
+		"manifest": config.ManifestPath != "",
+	})
 }
 
 // handleWorkerTicketAdd asocia otro ticket a un worker existente.
@@ -330,6 +346,8 @@ func handleProfiles(w http.ResponseWriter, r *http.Request) {
 		cli := "claude"
 		if strings.Contains(profile.Cmd, "kimi") {
 			cli = "kimi"
+		} else if strings.Contains(profile.Cmd, "codex") {
+			cli = "codex"
 		}
 		out = append(out, profileInfo{Name: profile.Name, CLI: cli})
 		seen[profile.Name] = true

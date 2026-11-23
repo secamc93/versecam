@@ -98,29 +98,133 @@ func SpeakNow(label, text string) {
 		return
 	}
 	speakingLabel.Store(label)
+	go speakPipeline(trimForSpeech(text, 600))
+}
+
+// speakPipeline sintetiza por trozos y reproduce mientras el sidecar sigue
+// trabajando. kokoro tarda casi lo mismo que dura el audio (577 caracteres =
+// 27 segundos de sintesis), asi que pedir el texto entero de una vez dejaba
+// medio minuto de silencio antes de la primera palabra. Con el primer trozo
+// corto la voz arranca en un par de segundos y el resto se va sintetizando
+// por detras, siempre por delante de lo que se esta oyendo.
+func speakPipeline(text string) {
+	defer speaking.Store(false)
+
+	chunks := splitForSpeech(text)
+	// Con VERSECAM_TRACE_VOICE=1 queda en el log lo que se manda al sidecar:
+	// es la unica forma de distinguir "lo leyo mal" de "eso lo esta leyendo
+	// un reproductor viejo que quedo suelto de una version anterior".
+	if os.Getenv("VERSECAM_TRACE_VOICE") == "1" {
+		fmt.Fprintf(os.Stderr, "[voz] %d trozos: %q\n", len(chunks), text)
+	}
+	audios := make(chan []byte, len(chunks))
 	go func() {
-		defer speaking.Store(false)
-		const maxChars = 600
-		if len(text) > maxChars {
-			text = text[:maxChars]
+		defer close(audios)
+		for _, chunk := range chunks {
+			audio, err := voiceTTS(chunk)
+			if err != nil || len(audio) == 0 {
+				continue
+			}
+			audios <- audio
 		}
-		audio, err := voiceTTS(text)
-		if err != nil || len(audio) == 0 {
-			return
-		}
-		tmp, err := os.CreateTemp("", "versecam-voz-*.wav")
-		if err != nil {
-			return
-		}
-		defer os.Remove(tmp.Name())
-		_, _ = tmp.Write(audio)
-		_ = tmp.Close()
-		player, args := findPlayer()
-		if player == "" {
-			return
-		}
-		_ = exec.Command(player, append(args, tmp.Name())...).Run()
 	}()
+
+	player, args := findPlayer()
+	for audio := range audios {
+		if player == "" {
+			continue // se drena el canal igual: el sintetizador no se queda colgado
+		}
+		playWAV(player, args, audio)
+	}
+}
+
+func playWAV(player string, args []string, audio []byte) {
+	tmp, err := os.CreateTemp("", "versecam-voz-*.wav")
+	if err != nil {
+		return
+	}
+	defer os.Remove(tmp.Name())
+	_, _ = tmp.Write(audio)
+	_ = tmp.Close()
+	_ = exec.Command(player, append(args, tmp.Name())...).Run()
+}
+
+// splitForSpeech parte el texto en frases y las agrupa. El primer grupo es
+// corto a proposito (es el que marca cuanto tarda en oirse algo); los
+// siguientes son mas largos porque ya suenan encima del audio anterior y unos
+// trozos grandes cortan menos la entonacion.
+func splitForSpeech(text string) []string {
+	const firstChunk, restChunk = 90, 220
+
+	var chunks []string
+	var current strings.Builder
+	limit := firstChunk
+	flush := func() {
+		if current.Len() > 0 {
+			chunks = append(chunks, strings.TrimSpace(current.String()))
+			current.Reset()
+			limit = restChunk
+		}
+	}
+	for _, sentence := range splitSentences(text) {
+		if current.Len() > 0 && current.Len()+len(sentence) > limit {
+			flush()
+		}
+		if current.Len() > 0 {
+			current.WriteString(" ")
+		}
+		current.WriteString(sentence)
+		if current.Len() >= limit {
+			flush()
+		}
+	}
+	flush()
+	return chunks
+}
+
+// splitSentences corta por cierre de oracion conservando el signo, para que la
+// voz mantenga la entonacion de cada frase.
+func splitSentences(text string) []string {
+	var sentences []string
+	start := 0
+	for i, r := range text {
+		if r != '.' && r != '!' && r != '?' && r != ':' && r != ';' {
+			continue
+		}
+		// Un punto seguido de algo que no es espacio suele ser un decimal o
+		// una extension de fichero: no es final de frase.
+		if i+1 < len(text) && text[i+1] != ' ' {
+			continue
+		}
+		if piece := strings.TrimSpace(text[start : i+1]); piece != "" {
+			sentences = append(sentences, piece)
+		}
+		start = i + 1
+	}
+	if piece := strings.TrimSpace(text[start:]); piece != "" {
+		sentences = append(sentences, piece)
+	}
+	return sentences
+}
+
+// trimForSpeech recorta el texto a maxChars sin cortar a mitad de frase: se
+// queda en el ultimo cierre de oracion que quepa, y si no hay ninguno (una
+// tabla, una lista) en el ultimo espacio. Cortar en seco dejaba la voz
+// terminando en media palabra.
+func trimForSpeech(text string, maxChars int) string {
+	if len(text) <= maxChars {
+		return text
+	}
+	// maxChars cuenta bytes: ToValidUTF8 tira la rune partida del final para
+	// que el sidecar no reciba un byte suelto.
+	head := strings.ToValidUTF8(text[:maxChars], "")
+	if cut := strings.LastIndexAny(head, ".!?"); cut > maxChars/3 {
+		return head[:cut+1]
+	}
+	if cut := strings.LastIndex(head, " "); cut > 0 {
+		return head[:cut]
+	}
+	return head
 }
 
 // voiceAnnounce lee en voz alta la respuesta de los agentes que acaban de
@@ -134,7 +238,7 @@ func Announce(previous map[string]string, view ws.WorkspaceView) {
 		if !known || before != "working" || worker.Agent.Status != "waiting" {
 			continue
 		}
-		reply := ws.ParseReply(ws.AgentOutput(worker.ID, 400))
+		reply := ws.ParseReplyForSpeech(ws.AgentOutput(worker.ID, 400))
 		if reply == "" {
 			reply = "termino y espera instrucciones"
 		}

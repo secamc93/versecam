@@ -193,9 +193,9 @@ func highlightLine(line string, family *hlFamily, inBlock *bool) string {
 const (
 	ansiReset   = "\x1b[0m"
 	ansiBold    = "\x1b[1m"
-	ansiDim     = "\x1b[38;2;95;112;153m"
-	ansiGreen   = "\x1b[38;2;166;255;43m"
-	ansiYellow  = "\x1b[38;2;255;179;0m"
-	ansiCyan    = "\x1b[38;2;0;240;255m"
-	ansiMagenta = "\x1b[38;2;255;43;214m"
+	ansiDim     = "\x1b[38;2;157;157;157m"
+	ansiGreen   = "\x1b[38;2;35;209;139m"
+	ansiYellow  = "\x1b[38;2;245;197;66m"
+	ansiCyan    = "\x1b[38;2;41;184;219m"
+	ansiMagenta = "\x1b[38;2;214;112;214m"
 )

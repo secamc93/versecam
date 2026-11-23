@@ -104,7 +104,7 @@ func agentProcs() []int {
 		return agentProcsSeen
 	}
 	var pids []int
-	for _, name := range []string{"claude", "kimi"} {
+	for _, name := range []string{"claude", "kimi", "codex"} {
 		raw, err := execx.RunTimeout(5*time.Second, "", "pgrep", "-x", name)
 		if err != nil {
 			continue
@@ -145,6 +145,12 @@ type AgentState struct {
 	Task       string `json:"task"`
 	Activity   string `json:"activity"`
 	ElapsedSec int    `json:"elapsed_sec"`
+	// Tasks es la lista que el agente va tachando. Sale del transcript, no de
+	// la pantalla (ver tasks.go).
+	Tasks []Task `json:"tasks,omitempty"`
+	// Subagents: los que lanzo el agente con la herramienta Agent (ver
+	// subagents.go). Los usa la vista animada del panel.
+	Subagents []Subagent `json:"subagents,omitempty"`
 }
 
 // liveAgentSession busca en que sesion del worker vive realmente el proceso
@@ -242,6 +248,8 @@ func agentStateForSession(sess string) AgentState {
 
 	screen := tmuxx.Capture(sess, 60)
 	st.IdleSec = idleSeconds(sess, screen)
+	st.Tasks = SessionTasks(sess)
+	st.Subagents = SessionSubagents(sess)
 
 	info := parseScreen(screen)
 	if info.Task != "" {

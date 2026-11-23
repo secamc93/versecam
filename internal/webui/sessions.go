@@ -62,11 +62,16 @@ func sessionProfile(workerID, sess string) (profile, cli string) {
 	if strings.Contains(bin, "kimi") {
 		return "kimi", "kimi"
 	}
+	if strings.Contains(bin, "codex") {
+		return "codex", "codex"
+	}
 	if bin == "" {
 		// Sin proceso de agente detectable: el perfil configurado del worker.
 		profile = config.ProfileForWorker(workerID)
 		if cmd, _ := config.ResolveProfile(workerID); strings.Contains(cmd, "kimi") {
 			cli = "kimi"
+		} else if strings.Contains(cmd, "codex") {
+			cli = "codex"
 		}
 		return profile, cli
 	}
@@ -101,6 +106,15 @@ var (
 	sizedSessions = map[string]string{}
 )
 
+// forgetSize borra el cache para que la proxima captura vuelva a pedir el
+// resize: hace falta cuando OTRO cliente (una segunda ventana del panel, una
+// terminal atada) le cambio el tamano al window por debajo.
+func forgetSize(sess string) {
+	sizedMu.Lock()
+	delete(sizedSessions, sess)
+	sizedMu.Unlock()
+}
+
 func ensureSize(sess string, cols, rows int) {
 	if cols <= 10 || rows <= 4 {
 		return
@@ -132,6 +146,9 @@ func handleSessionScreen(w http.ResponseWriter, r *http.Request) {
 	rows, _ := strconv.Atoi(r.URL.Query().Get("rows"))
 	ensureSize(sess, cols, rows)
 	lines, x, y, visible := tmuxx.ScreenAndCursor(sess)
+	if rows > 4 && len(lines) != rows {
+		forgetSize(sess)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"lines": lines, "x": x, "y": y, "cursor": visible,
 	})
@@ -155,7 +172,7 @@ func handleSessionSpeak(w http.ResponseWriter, r *http.Request) {
 			errors.New("sidecar de voz apagado (vel start voice)"))
 		return
 	}
-	reply := ws.ParseReply(tmuxx.Capture(sess, 400))
+	reply := ws.ParseReplyForSpeech(tmuxx.Capture(sess, 400))
 	if reply == "" {
 		writeError(w, http.StatusNotFound, errors.New("la pestaña no tiene respuesta que leer"))
 		return

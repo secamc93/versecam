@@ -21,6 +21,9 @@ type ClaudeProc struct {
 	Scope     string `json:"scope"`
 	UptimeSec int64  `json:"uptime_sec"`
 	Managed   bool   `json:"managed"`
+	// Tasks: de un claude fuera de tmux no hay pantalla que capturar, pero su
+	// transcript se lee igual, asi que al menos se ve en que anda.
+	Tasks []Task `json:"tasks,omitempty"`
 }
 
 func scanClaudeProcs() []ClaudeProc {
@@ -41,12 +44,16 @@ func scanClaudeProcs() []ClaudeProc {
 		if err != nil {
 			continue
 		}
-		out = append(out, ClaudeProc{
+		proc := ClaudeProc{
 			PID:       pid,
 			CWD:       cwd,
 			UptimeSec: procUptime(pid),
 			Managed:   isDescendantOf(pid, managed),
-		})
+		}
+		if !proc.Managed {
+			proc.Tasks = ProcTasks(pid)
+		}
+		out = append(out, proc)
 	}
 	return out
 }
