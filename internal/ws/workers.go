@@ -3,6 +3,7 @@ package ws
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -106,15 +107,90 @@ func CreateWorktreeOnBranch(name string, repos []string, branch string) error {
 		}
 	}
 	if config.ManifestPath != "" {
-		return createManifestWorktree(name, repos, branch)
+		if err := createManifestWorktree(name, repos, branch); err != nil {
+			return err
+		}
+		return runWorkerInit(name)
 	}
 	// Sin manifiesto el principal es el repo: el worker va en su workers/ y esa
 	// carpeta se excluye del git del principal para que no salga como cambio.
 	if err := excludeWorkersDir(config.PrincipalDir); err != nil {
 		return err
 	}
-	_, err = addWorktree(config.PrincipalDir, filepath.Join(config.WorkersDir, name), branch)
-	return err
+	if _, err = addWorktree(config.PrincipalDir, filepath.Join(config.WorkersDir, name), branch); err != nil {
+		return err
+	}
+	return runWorkerInit(name)
+}
+
+// Puertos por worker: cada uno recibe un bloque propio [port_base,
+// port_base+PortStep) para correr su copia completa de la app en paralelo.
+// El principal no tiene bloque: usa los puertos de siempre.
+const (
+	PortBaseStart = 20000
+	PortStep      = 100
+)
+
+// nextPortBase: el primer bloque libre segun el manifiesto.
+func nextPortBase(entries map[string]json.RawMessage) int {
+	used := map[int]bool{}
+	for _, raw := range entries {
+		var e struct {
+			PortBase int `json:"port_base"`
+		}
+		if json.Unmarshal(raw, &e) == nil && e.PortBase > 0 {
+			used[e.PortBase] = true
+		}
+	}
+	base := PortBaseStart
+	for used[base] {
+		base += PortStep
+	}
+	return base
+}
+
+// WorkerEnv: el contexto que reciben los servicios y el init de un worker
+// (vacio en el principal, salvo la raiz del workspace). Lo usan los scripts
+// del proyecto para calcular puertos, base de datos, etc.
+func WorkerEnv(id string) []string {
+	env := []string{"VEL_WS_ROOT=" + config.WSRoot}
+	if id == "" || id == PrincipalID {
+		return append(env, "VEL_WORKER=", "VEL_PORT_BASE=", "VEL_WORKER_ROOT="+config.WSRoot)
+	}
+	entries, err := AllEntries()
+	if err != nil {
+		return env
+	}
+	entry, ok := entries[id]
+	if !ok {
+		return env
+	}
+	base := ""
+	if entry.PortBase > 0 {
+		base = strconv.Itoa(entry.PortBase)
+	}
+	return append(env, "VEL_WORKER="+id, "VEL_PORT_BASE="+base, "VEL_DB_NAME="+entry.DBName, "VEL_WORKER_ROOT="+entry.Root)
+}
+
+// runWorkerInit corre <raiz>/.vel-worker-init si el proyecto lo tiene (p.ej.
+// crear la base de datos del worker). Si falla, el worker queda creado y el
+// error se informa: se puede reintentar a mano.
+func runWorkerInit(name string) error {
+	script := filepath.Join(config.WSRoot, ".vel-worker-init")
+	fi, err := os.Stat(script)
+	if err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
+		return nil
+	}
+	entries, err := AllEntries()
+	if err != nil {
+		return err
+	}
+	root := entries[name].Root
+	out, err := execx.RunTimeoutEnv(10*time.Minute, root, WorkerEnv(name), script, name)
+	if err != nil {
+		return fmt.Errorf("worker %s creado, pero .vel-worker-init fallo: %s", name, strings.TrimSpace(out))
+	}
+	return nil
 }
 
 // excludeWorkersDir agrega WorkersDir al .git/info/exclude del repo si cae
@@ -188,6 +264,7 @@ func createManifestWorktree(name string, repos []string, branch string) error {
 	}
 	entry, err := json.Marshal(map[string]any{
 		"root": root, "projects": projects,
+		"port_base":  nextPortBase(entries),
 		"created_at": time.Now().Format(time.RFC3339),
 	})
 	if err != nil {

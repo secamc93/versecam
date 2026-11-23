@@ -194,7 +194,7 @@ func RemoteAction(root, id, action string) (string, error) {
 		if tmuxx.HasSession(sess) {
 			return "", fmt.Errorf("%s ya esta conectado", def.Name)
 		}
-		return "", nativeStart(sess, root, def.Cmd)
+		return "", nativeStart(sess, root, def.Cmd, nil)
 	case "stop":
 		if !tmuxx.HasSession(sess) {
 			return "", fmt.Errorf("%s no esta conectado", def.Name)
@@ -204,7 +204,7 @@ func RemoteAction(root, id, action string) (string, error) {
 		if tmuxx.HasSession(sess) {
 			_ = tmuxx.Kill(sess)
 		}
-		return "", nativeStart(sess, root, def.Cmd)
+		return "", nativeStart(sess, root, def.Cmd, nil)
 	}
 	return "", ErrNotFound
 }
@@ -431,7 +431,7 @@ func RemoteConnect(root string) {
 		if tmuxx.HasSession(sess) {
 			continue
 		}
-		_ = nativeStart(sess, root, def.Cmd)
+		_ = nativeStart(sess, root, def.Cmd, nil)
 	}
 }
 
@@ -494,7 +494,7 @@ func nativeService(root, action, name string) (string, error) {
 		if tmuxx.HasSession(sess) {
 			return "", fmt.Errorf("%s ya esta corriendo", name)
 		}
-		return "", nativeStart(sess, dir, def.Cmd)
+		return "", nativeStart(sess, dir, def.Cmd, WorkerEnv(workerIDForRoot(root)))
 	case "stop":
 		if !tmuxx.HasSession(sess) {
 			// Puede estar corriendo igual, levantado por fuera: el panel no
@@ -506,13 +506,20 @@ func nativeService(root, action, name string) (string, error) {
 		if tmuxx.HasSession(sess) {
 			_ = tmuxx.Kill(sess)
 		}
-		return "", nativeStart(sess, dir, def.Cmd)
+		return "", nativeStart(sess, dir, def.Cmd, WorkerEnv(workerIDForRoot(root)))
 	}
 	return "", fmt.Errorf("accion no permitida: %s", action)
 }
 
-func nativeStart(sess, dir, cmd string) error {
-	if _, err := tmuxx.Run("new-session", "-d", "-s", sess, "-c", dir, "-x", "220", "-y", "50"); err != nil {
+// nativeStart abre la sesion del servicio con el contexto del worker en su
+// entorno (VEL_WORKER, VEL_PORT_BASE...): el comando del services_conf lo usa
+// para levantar la copia del worker en sus propios puertos.
+func nativeStart(sess, dir, cmd string, env []string) error {
+	args := []string{"new-session", "-d", "-s", sess, "-c", dir, "-x", "220", "-y", "50"}
+	for _, kv := range env {
+		args = append(args, "-e", kv)
+	}
+	if _, err := tmuxx.Run(args...); err != nil {
 		return err
 	}
 	tmuxx.SessionsInvalidate()

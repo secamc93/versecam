@@ -234,6 +234,14 @@ func toolContext(s *server, _ map[string]any) (string, error) {
 	if s.self != "" {
 		fmt.Fprintf(&b, "tu sesion: %s\n", s.self)
 	}
+	if entry.PortBase > 0 {
+		fmt.Fprintf(&b, "puertos del worker: %d-%d (port_base %d; sus servicios corren con VEL_PORT_BASE)\n", entry.PortBase, entry.PortBase+ws.PortStep-1, entry.PortBase)
+	} else if id == ws.PrincipalID {
+		b.WriteString("puertos: los de siempre del proyecto (el principal no tiene port_base)\n")
+	}
+	if entry.DBName != "" {
+		fmt.Fprintf(&b, "base de datos: %s\n", entry.DBName)
+	}
 	b.WriteString("repos:\n")
 	for _, p := range entry.Projects {
 		dir := filepath.Join(entry.Root, p.Name)
@@ -318,6 +326,9 @@ func toolCreateWorktree(s *server, args map[string]any) (string, error) {
 	entry := entries[name]
 	var b strings.Builder
 	fmt.Fprintf(&b, "worker %s creado en %s\n", name, entry.Root)
+	if entry.PortBase > 0 {
+		fmt.Fprintf(&b, "puertos: %d-%d (port_base %d)\n", entry.PortBase, entry.PortBase+ws.PortStep-1, entry.PortBase)
+	}
 	for _, p := range entry.Projects {
 		fmt.Fprintf(&b, "  %s  rama %s\n", p.Name, orDash(p.Branch))
 	}
