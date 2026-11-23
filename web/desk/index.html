@@ -564,6 +564,17 @@
     background: var(--bg);
   }
   .right > * > .exp-box > .exp-head { height: 36px; flex: none; background: var(--side); border-bottom: 1px solid var(--line); }
+  /* Navegador acoplado: terminal del worktree a la izquierda y su navegador a
+     la derecha, con un divisor que se arrastra (--br-w = ancho del navegador). */
+  #br-split { display: none; }
+  .right.docked { display: grid; grid-template-columns: minmax(280px,1fr) 6px var(--br-w, 46%); grid-template-rows: auto minmax(0,1fr); }
+  .right.docked > #tabs { grid-column: 1; grid-row: 1; min-width: 0; }
+  .right.docked > .termwrap { grid-column: 1; grid-row: 2; }
+  .right.docked > #br-split { display: block; grid-column: 2; grid-row: 1 / 3; cursor: col-resize; background: var(--line); transition: background .12s; }
+  .right.docked > #br-split:hover, .right.docked > #br-split.drag { background: var(--cyan); }
+  .right.docked > #browser.open { position: relative; inset: auto; grid-column: 3; grid-row: 1 / 3; z-index: 1; min-width: 0; }
+  .right.docked > #browser .br-agent, .right.docked > #browser .exp-wts { display: none; }
+  body.br-dragging, body.br-dragging * { cursor: col-resize !important; user-select: none !important; }
   .exp-head { display: flex; align-items: baseline; gap: 10px; padding: 10px 16px;
     border-bottom: 1px solid var(--line); font-size: 12px; }
   .exp-head .t { color: var(--text); font-weight: 600; font-size: 13px; letter-spacing: .3px; text-transform: capitalize; }
@@ -940,7 +951,7 @@
       <button id="br-back" title="atras">&larr;</button><button id="br-fwd" title="adelante">&rarr;</button><button id="br-reload" title="recargar">&#8635;</button>
       <input id="br-url" type="text" placeholder="localhost:3000, una URL o una busqueda" autocomplete="off" spellcheck="false">
       <span class="br-ports" id="br-ports"></span>
-      <button id="br-new" title="pestaña nueva">+</button><button id="br-stop" title="apagar el navegador de este worktree">apagar</button>
+      <button id="br-dock" title="Navegador al lado de la terminal o a pantalla completa"></button><button id="br-new" title="pestaña nueva">+</button><button id="br-stop" title="apagar el navegador de este worktree">apagar</button>
     </div>
     <div class="br-tabs" id="br-tabs"></div>
     <div id="br-stage" tabindex="0"><img id="br-img" alt=""><div id="br-note"></div></div>
@@ -1407,6 +1418,7 @@ function renderRail() {
 function selectWorker(id) {
   if (!id || id === state.selected) return;
   state.selected = id;
+  brFollow(id);
   renderCards(); renderServices();
   loadSessions(true).then(pollScreen);
 }
@@ -1662,6 +1674,7 @@ function moveWorker(delta) {
   let idx = ids.indexOf(state.selected);
   idx = idx < 0 ? 0 : (idx + delta + ids.length) % ids.length;
   state.selected = ids[idx];
+  brFollow(state.selected);
   renderCards(); renderServices();
   loadSessions(true).then(pollScreen);
 }
@@ -2166,11 +2179,34 @@ function moveExpSel(delta) {
 // interno). La pagina se emula al tamaño del panel, asi un clic en (x,y) del
 // cuadro es un clic en (x,y) de la pagina. El agente usa el mismo navegador
 // por chrome-devtools-mcp: lo que haga se ve aqui en vivo.
-const br = { open: false, seq: 0, worker: null, focus: false, frameBusy: false, stateBusy: false, url: "", imgURL: null, lastState: 0 };
+const br = { open: false, seq: 0, worker: null, focus: false, frameBusy: false, stateBusy: false, url: "", imgURL: null, lastState: 0,
+  // Acoplado (por defecto): al lado de la terminal del mismo worktree.
+  docked: (() => { try { return localStorage.getItem("vc-br-dock") !== "0"; } catch (e) { return true; } })() };
+
+// applyDock pone o quita la vista lado a lado y re-mide terminal y navegador.
+function applyDock() {
+  const right = document.querySelector(".right");
+  const on = br.open && br.docked;
+  const btn = document.getElementById("br-dock");
+  btn.textContent = br.docked ? "pantalla completa" : "al lado";
+  if (right.classList.contains("docked") === on) return;
+  right.classList.toggle("docked", on);
+  termCache.key = "";
+  requestAnimationFrame(() => { measure(); if (br.open) pollBrowserState(true); });
+}
+
+// brFollow: acoplado, el navegador sigue al worktree seleccionado.
+function brFollow(id) {
+  if (!br.open || !br.docked || !id || br.worker === id) return;
+  br.worker = id; br.seq = 0;
+  document.getElementById("br-note").textContent = "iniciando el navegador del worktree...";
+  renderBrowserChrome(); pollBrowserState(true);
+}
 
 function toggleBrowser() {
   br.open = !br.open;
   document.getElementById("browser").classList.toggle("open", br.open);
+  applyDock();
   if (!br.open) { setBrFocus(false); return; }
   br.worker = state.selected; br.seq = 0;
   document.getElementById("br-note").textContent = "iniciando el navegador del worktree...";
@@ -2293,6 +2329,37 @@ function brPoint(e) {
   document.getElementById("br-fwd").onclick = () => brInput("forward");
   document.getElementById("br-reload").onclick = () => brInput("reload");
   document.getElementById("br-new").onclick = () => brInput("newtab", { url: "about:blank" });
+  document.getElementById("br-dock").onclick = () => {
+    br.docked = !br.docked;
+    try { localStorage.setItem("vc-br-dock", br.docked ? "1" : "0"); } catch (e) { /* sin storage */ }
+    applyDock();
+    msg(br.docked ? "navegador al lado de la terminal" : "navegador a pantalla completa");
+  };
+  // Divisor entre terminal y navegador acoplado.
+  const right = document.querySelector(".right");
+  const bar = document.createElement("div");
+  bar.id = "br-split"; bar.title = "arrastra para cambiar el ancho";
+  right.appendChild(bar);
+  try { const w = localStorage.getItem("vc-br-w"); if (w) right.style.setProperty("--br-w", w); } catch (e) { /* sin storage */ }
+  bar.addEventListener("mousedown", e => {
+    e.preventDefault();
+    bar.classList.add("drag"); document.body.classList.add("br-dragging");
+    const move = ev => {
+      const r = right.getBoundingClientRect();
+      const w = Math.round(Math.min(Math.max(r.right - ev.clientX, 320), r.width - 320));
+      right.style.setProperty("--br-w", w + "px");
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      bar.classList.remove("drag"); document.body.classList.remove("br-dragging");
+      try { localStorage.setItem("vc-br-w", right.style.getPropertyValue("--br-w")); } catch (e) { /* sin storage */ }
+      termCache.key = ""; measure(); pollBrowserState(true);
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  });
+  // Clic en la terminal: el teclado vuelve a la terminal.
+  document.querySelector(".termwrap").addEventListener("mousedown", () => { if (br.focus) setBrFocus(false); });
+  applyDock();
   document.getElementById("br-stop").onclick = async () => {
     try { await brAPI("stop"); msg("navegador del worktree apagado"); toggleBrowser(); } catch (e) { msg(e.message); }
   };

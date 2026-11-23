@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,10 @@ type Viewer struct {
 	height   int
 	lastSeen time.Time
 	lastTabs time.Time
+	// Pagina local (file://) que se esta viendo y su ultima modificacion:
+	// si el archivo cambia en disco, la vista se recarga sola.
+	watchPath string
+	watchMod  time.Time
 }
 
 var (
@@ -135,7 +140,36 @@ func (v *Viewer) Sync(width, height int) (State, error) {
 			return v.state(), err
 		}
 	}
+	v.reloadIfFileChanged()
 	return v.state(), nil
+}
+
+// reloadIfFileChanged: con una pagina local (file://) abierta, si el archivo
+// cambio en disco (p.ej. lo edito el agente) se recarga sola. Asi el usuario
+// ve en vivo lo que la IA va editando. Solo corre mientras alguien mira la
+// vista (Sync lo llama el panel cada segundo).
+func (v *Viewer) reloadIfFileChanged() {
+	if v.conn == nil || !strings.HasPrefix(v.url, "file://") {
+		v.watchPath = ""
+		return
+	}
+	u, err := url.Parse(v.url)
+	if err != nil {
+		return
+	}
+	fi, err := os.Stat(u.Path)
+	if err != nil {
+		return
+	}
+	if u.Path != v.watchPath {
+		v.watchPath, v.watchMod = u.Path, fi.ModTime()
+		return
+	}
+	if fi.ModTime().Equal(v.watchMod) {
+		return
+	}
+	v.watchMod = fi.ModTime()
+	_ = v.conn.Send("Page.reload", map[string]any{"ignoreCache": true})
 }
 
 func (v *Viewer) state() State {
