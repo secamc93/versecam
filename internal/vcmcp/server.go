@@ -16,6 +16,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"versecam/internal/uievents"
 
 	"versecam/internal/config"
 )
@@ -167,6 +168,15 @@ func (s *server) callTool(msg rpcMsg) {
 	if s.child == nil {
 		s.reply(msg.ID, toolResult("herramienta desconocida: "+p.Name, true))
 		return
+	}
+	// Modo testing: si la IA navega con el navegador del worktree, la app lo
+	// abre (acoplado, con su entorno debajo) para que el usuario la vea probar.
+	if p.Name == "navigate_page" || p.Name == "new_page" {
+		var a struct {
+			URL string `json:"url"`
+		}
+		_ = json.Unmarshal(p.Arguments, &a)
+		_ = uievents.Push(s.ws, uievents.Event{Kind: "browse", Worker: s.worker, URL: a.URL})
 	}
 	result, rpcErr := s.child.call(p.Name, msg.Params)
 	if rpcErr != nil {
