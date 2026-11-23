@@ -287,13 +287,13 @@ func agentStateForSession(sess string) AgentState {
 // AgentStart lanza el agente con el perfil efectivo del worker.
 func AgentStart(sess, root, prompt, flags, profileWorker string) error {
 	cmd, env := config.ResolveProfile(profileWorker)
-	return AgentStartWith(sess, root, prompt, withBrowserMCP(cmd, flags, profileWorker), cmd, env)
+	return AgentStartWith(sess, root, prompt, withBrowserMCP(cmd, flags, profileWorker, root, env), cmd, env)
 }
 
 // withBrowserMCP agrega a claude el MCP de versecam (contexto, otras
 // conversaciones, servicios, git, mostrar cosas en la app y el navegador del
 // worker). Solo claude: kimi/codex no leen --mcp-config.
-func withBrowserMCP(cmd, flags, worker string) string {
+func withBrowserMCP(cmd, flags, worker, root string, env map[string]string) string {
 	name := cmd
 	if name == "" {
 		name = "claude"
@@ -304,7 +304,13 @@ func withBrowserMCP(cmd, flags, worker string) string {
 	if name != "claude" || worker == "" || strings.Contains(flags, "--mcp-config") {
 		return flags
 	}
-	path, err := browser.MCPConfigFile(config.ActiveWSName, worker, config.WSRoot, browser.CLIPath())
+	// Un worker hereda todos los MCP del principal (ver mcpinherit.go).
+	var extra map[string]any
+	if root != "" && config.WSRoot != "" && filepath.Clean(root) != filepath.Clean(config.WSRoot) {
+		inheritProjectMCPApproval(config.WSRoot, root)
+		extra = principalLocalMCP(config.WSRoot, env)
+	}
+	path, err := browser.MCPConfigFile(config.ActiveWSName, worker, config.WSRoot, browser.CLIPath(), extra)
 	if err != nil {
 		return flags
 	}
@@ -314,7 +320,7 @@ func withBrowserMCP(cmd, flags, worker string) string {
 // AgentStartFor es AgentStartWith (CLI y entorno elegidos a mano) con el MCP
 // del navegador del worker.
 func AgentStartFor(sess, root, prompt, flags, cmd string, env map[string]string, worker string) error {
-	return AgentStartWith(sess, root, prompt, withBrowserMCP(cmd, flags, worker), cmd, env)
+	return AgentStartWith(sess, root, prompt, withBrowserMCP(cmd, flags, worker, root, env), cmd, env)
 }
 
 // AgentStartWith lanza el agente con un CLI y entorno explicitos (perfil

@@ -32,18 +32,22 @@ func FindNpx() (string, error) {
 }
 
 // MCPConfigFile escribe el --mcp-config del agente del worker y devuelve su
-// ruta: el servidor "versecam" (`versecam mcp <ws> <worker> <raiz>`).
-func MCPConfigFile(ws, worker, wsRoot, versecamBin string) (string, error) {
+// ruta: el servidor "versecam" (`versecam mcp <ws> <worker> <raiz>`) mas los
+// servidores extra que hereda del principal (los locales de claude).
+func MCPConfigFile(ws, worker, wsRoot, versecamBin string, extra map[string]any) (string, error) {
 	dir := Dir(ws, worker)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	cfg := map[string]any{"mcpServers": map[string]any{
-		"versecam": map[string]any{
-			"command": versecamBin,
-			"args":    []string{"mcp", ws, worker, wsRoot},
-		},
-	}}
+	servers := map[string]any{}
+	for name, def := range extra {
+		servers[name] = def
+	}
+	servers["versecam"] = map[string]any{
+		"command": versecamBin,
+		"args":    []string{"mcp", ws, worker, wsRoot},
+	}
+	cfg := map[string]any{"mcpServers": servers}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	path := filepath.Join(dir, "mcp.json")
 	return path, os.WriteFile(path, raw, 0o600)
