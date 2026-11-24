@@ -2723,7 +2723,15 @@ function stopAndroid() {
 // worktree anterior ni arrancar uno nuevo).
 function adFollow(id) {
   if (!id) return;
-  if (!ad.wanted.has(id)) { if (ad.open) hideAndroid(); return; }
+  if (!ad.wanted.has(id)) {
+    if (ad.open) hideAndroid();
+    // Si ese worktree ya tiene su emulador encendido (p. ej. tras reabrir la
+    // app), se muestra; si no, no se arranca nada.
+    api(`/api/android/${encodeURIComponent(id)}/alive`).then(r => {
+      if (r.alive && state.selected === id && !ad.open) showAndroid(id);
+    }).catch(() => {});
+    return;
+  }
   if (!ad.open) { showAndroid(id); return; }
   if (ad.worker === id) return;
   ad.worker = id; ad.seq = 0; ad.status = "off";
@@ -4901,7 +4909,7 @@ async function boot() {
   label.title = active.root + "  ·  Ctrl+P: cambiar de proyecto";
   label.onclick = () => openProjects(false);
   state.ready = true;
-  loadWorkers().catch(() => {});
+  loadWorkers().then(() => adFollow(state.selected)).catch(() => {});
   pollVoiceState();
 }
 

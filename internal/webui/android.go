@@ -27,6 +27,7 @@ func registerAndroid(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/android/{id}/frame", handleAndroidFrame)
 	mux.HandleFunc("GET /api/android/{id}/input", handleAndroidInput)
 	mux.HandleFunc("GET /api/android/{id}/stop", handleAndroidStop)
+	mux.HandleFunc("GET /api/android/{id}/alive", handleAndroidAlive)
 	mux.HandleFunc("GET /api/android/avds", handleAndroidAVDs)
 	reaperOnce.Do(func() {
 		go func() {
@@ -131,4 +132,17 @@ func handleAndroidStop(w http.ResponseWriter, r *http.Request) {
 
 func handleAndroidAVDs(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"avds": android.AVDs(), "configured": config.AndroidAVD})
+}
+
+// handleAndroidAlive dice si el worktree ya tiene su emulador corriendo, sin
+// arrancarlo (state si lo arranca): el panel lo usa para mostrarse solo en los
+// worktrees que ya tienen uno.
+func handleAndroidAlive(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := resolveWorker(id); err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	inst, ok := android.Load(config.ActiveWSName, id)
+	writeJSON(w, http.StatusOK, map[string]bool{"alive": ok && inst.Alive()})
 }
