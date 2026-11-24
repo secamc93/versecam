@@ -35,6 +35,7 @@ type Workspace struct {
 	AgentProfile string            `json:"agent_profile,omitempty"` // perfil por defecto del workspace
 	VelPrefix    string            `json:"vel_prefix,omitempty"`    // prefijo de sesiones de servicios
 	JiraJQL      string            `json:"jira_jql,omitempty"`
+	AndroidAVD   string            `json:"android_avd,omitempty"` // AVD del panel Android; vacio = el primero
 }
 
 // AgentProfile es una forma de lanzar el agente: cuenta de Claude (via
@@ -72,6 +73,7 @@ var (
 	AgentEnv      map[string]string
 	AgentProfiles []AgentProfile
 	ActiveProfile = ""
+	AndroidAVD    = ""
 )
 
 func configPath() string {
@@ -184,6 +186,7 @@ func InitWorkspace(ws Workspace) {
 		JiraJQL = ws.JiraJQL
 	}
 	AgentEnv = ws.AgentEnv
+	AndroidAVD = ws.AndroidAVD
 	ActiveProfile = ws.AgentProfile
 	mergeAutoProfiles()
 }

@@ -566,16 +566,43 @@
   .right > * > .exp-box > .exp-head { height: 36px; flex: none; background: var(--side); border-bottom: 1px solid var(--line); }
   /* Navegador acoplado: terminal del worktree a la izquierda y su navegador a
      la derecha, con un divisor que se arrastra (--br-w = ancho del navegador). */
-  #br-split { display: none; }
-  .right.docked { display: grid; grid-template-columns: minmax(280px,1fr) 6px var(--br-w, 46%); grid-template-rows: auto minmax(0,1fr); }
-  .right.docked > #tabs { grid-column: 1; grid-row: 1; min-width: 0; }
-  .right.docked > .termwrap { grid-column: 1; grid-row: 2; }
+  /* Grid de cinco columnas: terminal | divisor | navegador | divisor | Android.
+     Cada panel acoplado prende sus dos columnas (las de un panel cerrado miden 0). */
+  #br-split, #ad-split { display: none; }
+  .right.docked, .right.ad-docked { display: grid; grid-template-rows: auto minmax(0,1fr);
+    grid-template-columns: minmax(280px,1fr) var(--c-brs, 0px) var(--c-br, 0px) var(--c-ads, 0px) var(--c-ad, 0px); }
+  .right.docked { --c-brs: 6px; --c-br: var(--br-w, 46%); }
+  .right.ad-docked { --c-ads: 6px; --c-ad: var(--ad-w, 400px); }
+  .right.docked > #tabs, .right.ad-docked > #tabs { grid-column: 1; grid-row: 1; min-width: 0; }
+  .right.docked > .termwrap, .right.ad-docked > .termwrap { grid-column: 1; grid-row: 2; }
   .right.docked > #br-split { display: block; grid-column: 2; grid-row: 1 / 3; cursor: col-resize; background: var(--line); transition: background .12s; }
   .right.docked > #br-split:hover, .right.docked > #br-split.drag { background: var(--cyan); }
   .right.docked > #browser.open { position: relative; inset: auto; grid-column: 3; grid-row: 1 / 3; z-index: 1; min-width: 0; }
   .right.docked > #browser .br-agent { display: none; }
   .right.docked > #browser .exp-wts { padding-top: 5px; padding-bottom: 5px; overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; }
   body.br-dragging, body.br-dragging * { cursor: col-resize !important; user-select: none !important; }
+  /* ---- Android: el emulador del worktree, acoplado a la derecha ---- */
+  #android { display: none; }
+  .right.ad-docked > #android.open { display: flex; position: relative; grid-column: 5; grid-row: 1 / 3; min-width: 0; z-index: 1; background: var(--bg); }
+  .right.ad-docked > #ad-split { display: block; grid-column: 4; grid-row: 1 / 3; cursor: col-resize; background: var(--line); transition: background .12s; }
+  .right.ad-docked > #ad-split:hover, .right.ad-docked > #ad-split.drag { background: var(--cyan); }
+  #android .ad-avd { margin-left: auto; font: 11px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #android .ad-st { font-size: 11px; white-space: nowrap; }
+  #android .ad-st.ready { color: var(--grn); } #android .ad-st.booting { color: var(--amb); } #android .ad-st.error { color: var(--red); }
+  .ad-bar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; flex: none; background: var(--side); border-bottom: 1px solid var(--line); }
+  .ad-bar button { height: 26px; min-width: 30px; padding: 0 8px; background: transparent; color: var(--muted); border: 1px solid var(--line2);
+    border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
+  .ad-bar button:hover { color: var(--text); border-color: var(--acc); }
+  .ad-bar .sp { flex: 1; }
+  #ad-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;
+    padding: 10px; background: #0b0c0f; outline: none; }
+  #ad-stage.focus { box-shadow: inset 0 0 0 2px var(--acc); }
+  #ad-img { display: block; max-width: 100%; max-height: 100%; border-radius: 14px; box-shadow: 0 0 0 1px var(--line2);
+    user-select: none; -webkit-user-drag: none; cursor: pointer; }
+  #ad-img:not([src]) { display: none; }
+  #ad-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 24px; color: var(--muted); font-size: 12px; pointer-events: none; }
+  #ad-note:empty { display: none; }
   /* Entorno del worktree bajo el navegador (modo testing): que corre, en que
      puerto y con que base, para ver sobre que esta probando la IA. */
   #br-env { flex: none; border-top: 1px solid var(--line); background: var(--side); font-size: 12px; max-height: 38%; display: flex; flex-direction: column; min-height: 0; }
@@ -840,6 +867,7 @@
       <div class="ai" data-act="sv" title="servicios ⌃S">SV</div>
       <div class="ai" data-act="fs" title="archivos ⌃D">FS</div>
       <div class="ai" data-act="br" title="navegador ⌃⇧O">BR</div>
+      <div class="ai" data-act="an" title="android ⌃⇧Y">AN</div>
       <div class="ai" data-act="gh" title="github ⌃G">GH</div>
     </nav>
     <div class="left">
@@ -1000,6 +1028,21 @@
     <div id="br-env"></div>
     <div class="exp-foot">clic en la pagina para usarla con el teclado &middot; <b>esc</b> suelta el teclado &middot; <b>C-l</b> barra de URL &middot;
       <b>C-v</b> pegar &middot; lo que haga el agente con el navegador se ve aqui en vivo</div>
+  </div>
+</div>
+
+<div id="android">
+  <div class="exp-box">
+    <div class="exp-head"><span class="t">Android</span><span class="w" id="ad-wk"></span><span class="ad-st" id="ad-st"></span><span class="ad-avd" id="ad-avd"></span></div>
+    <div class="ad-bar">
+      <button id="ad-back" title="atras">&#9665;</button><button id="ad-home" title="inicio">&#9675;</button><button id="ad-recents" title="recientes">&#9634;</button>
+      <button id="ad-rotate" title="rotar la pantalla">&#10227;</button>
+      <span class="sp"></span>
+      <button id="ad-stop" title="apagar el emulador y cerrar el panel">apagar</button>
+    </div>
+    <div id="ad-stage" tabindex="0"><img id="ad-img" alt=""><div id="ad-note"></div></div>
+    <div class="exp-foot">clic = toque &middot; arrastra = deslizar &middot; rueda = scroll &middot; con el foco escribe el teclado &middot; <b>esc</b> lo suelta &middot;
+      el agente lo usa con las herramientas android_* del MCP versecam</div>
   </div>
 </div>
 
@@ -1395,7 +1438,7 @@ function syncActivity() {
   }
   const on = {
     wt: !floor.open && !svcp.open && !exp.open && !jira.open && !github.open && !br.open,
-    ag: floor.open, sv: svcp.open, fs: exp.open, gh: github.open, br: br.open,
+    ag: floor.open, sv: svcp.open, fs: exp.open, gh: github.open, br: br.open, an: ad.open,
   };
   document.querySelectorAll("#activity .ai").forEach(el => el.classList.toggle("on", !!on[el.dataset.act]));
 }
@@ -1415,6 +1458,8 @@ document.getElementById("activity").addEventListener("click", e => {
   const el = e.target.closest(".ai");
   if (!el) return;
   const act = el.dataset.act;
+  // Android no es una seccion: se acopla al lado y convive con las demas.
+  if (act === "an") { toggleAndroid(); syncActivity(); return; }
   if (act === "wt") {
     // WT vuelve a la terminal; si ya estas ahi, oculta/muestra la lista.
     const open = openSections();
@@ -1431,7 +1476,7 @@ document.getElementById("activity").addEventListener("click", e => {
 setInterval(syncActivity, 500);
 // Abrir/cerrar por teclado tambien actualiza al instante el riel y la lista.
 const sectionObserver = new MutationObserver(() => syncActivity());
-for (const id of ["floor", "svcpanel", "explorer", "jira", "github", "browser"]) {
+for (const id of ["floor", "svcpanel", "explorer", "jira", "github", "browser", "android"]) {
   sectionObserver.observe(document.getElementById(id), { attributes: true, attributeFilter: ["class"] });
 }
 
@@ -2225,6 +2270,9 @@ function moveExpSel(delta) {
 const br = { open: false, seq: 0, worker: null, focus: false, frameBusy: false, stateBusy: false, url: "", imgURL: null, lastState: 0,
   // Acoplado (por defecto): al lado de la terminal del mismo worktree.
   docked: (() => { try { return localStorage.getItem("vc-br-dock") !== "0"; } catch (e) { return true; } })() };
+// Panel Android (ver "Android (AN)" mas abajo).
+const ad = { open: false, worker: null, seq: 0, focus: false, frameBusy: false, stateBusy: false, imgURL: null,
+  status: "off", down: false, moveAt: 0, pendingMove: null };
 
 // applyDock pone o quita la vista lado a lado y re-mide terminal y navegador.
 function applyDock() {
@@ -2261,6 +2309,7 @@ function toggleBrowser() {
 function brAPI(path) { return api(`/api/browser/${encodeURIComponent(br.worker)}/${path}`); }
 
 function setBrFocus(on) {
+  if (on) setAdFocus(false);
   br.focus = on;
   document.getElementById("br-stage").classList.toggle("focus", on);
 }
@@ -2514,19 +2563,22 @@ function brPoint(e) {
     bar.classList.add("drag"); document.body.classList.add("br-dragging");
     const move = ev => {
       const r = right.getBoundingClientRect();
-      const w = Math.round(Math.min(Math.max(r.right - ev.clientX, 320), r.width - 320));
+      // Con el panel Android abierto, el navegador termina donde empieza su divisor.
+      const adSplit = document.getElementById("ad-split");
+      const edge = ad.open && adSplit ? adSplit.getBoundingClientRect().left : r.right;
+      const w = Math.round(Math.min(Math.max(edge - ev.clientX, 320), edge - r.left - 320));
       right.style.setProperty("--br-w", w + "px");
     };
     const up = () => {
       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
       bar.classList.remove("drag"); document.body.classList.remove("br-dragging");
       try { localStorage.setItem("vc-br-w", right.style.getPropertyValue("--br-w")); } catch (e) { /* sin storage */ }
-      termCache.key = ""; measure(); pollBrowserState(true);
+      termCache.key = ""; measure(); pollBrowserState(true); if (ad.open) pollAndroidState();
     };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   });
   // Clic en la terminal: el teclado vuelve a la terminal.
-  document.querySelector(".termwrap").addEventListener("mousedown", () => { if (br.focus) setBrFocus(false); });
+  document.querySelector(".termwrap").addEventListener("mousedown", () => { if (br.focus) setBrFocus(false); if (ad.focus) setAdFocus(false); });
   applyDock();
   document.getElementById("br-stop").onclick = async () => {
     try { await brAPI("stop"); msg("navegador del worktree apagado"); toggleBrowser(); } catch (e) { msg(e.message); }
@@ -2559,6 +2611,211 @@ function browserKey(e) {
   }
   if (BR_KEYS.includes(e.key)) { brInput("key", { key: e.key, shift: e.shiftKey ? "1" : "0" }); return true; }
   if (e.key.length === 1 && !e.ctrlKey && !e.altKey) { brInput("text", { s: e.key }); return true; }
+  return true;
+}
+
+// --- Android (AN) ------------------------------------------------------------
+// El emulador del worktree (internal/android): arranca al abrir el panel y se
+// apaga al cerrarlo. Se acopla a la derecha de la terminal (y del navegador si
+// esta acoplado). Cuadros JPEG por GET como el navegador; el input va en
+// coordenadas del cuadro (x,y sobre iw x ih) y el back las lleva a la
+// pantalla del dispositivo. El panel queda atado al worktree con que se
+// abrio: un emulador pesa ~2-4 GB, no se cambia solo al cambiar de worktree.
+// (ad: el estado del panel, declarado junto al del navegador)
+
+function adAPI(path) { return api(`/api/android/${encodeURIComponent(ad.worker)}/${path}`); }
+
+function setAdFocus(on) {
+  ad.focus = on;
+  document.getElementById("ad-stage").classList.toggle("focus", on);
+}
+
+function applyAdDock() {
+  const right = document.querySelector(".right");
+  if (right.classList.contains("ad-docked") === ad.open) return;
+  right.classList.toggle("ad-docked", ad.open);
+  termCache.key = "";
+  requestAnimationFrame(() => { measure(); if (br.open) pollBrowserState(true); if (ad.open) pollAndroidState(); });
+}
+
+// toggleAndroid abre el panel para el worktree (por defecto el elegido) o lo
+// cierra apagando su emulador.
+function toggleAndroid(worker) {
+  if (ad.open) {
+    const id = ad.worker;
+    ad.open = false; ad.seq = 0; ad.status = "off";
+    setAdFocus(false);
+    document.getElementById("android").classList.remove("open");
+    applyAdDock();
+    api(`/api/android/${encodeURIComponent(id)}/stop`).then(() => msg("emulador Android apagado")).catch(e => msg(e.message));
+    return;
+  }
+  ad.open = true; ad.worker = worker || state.selected; ad.seq = 0; ad.status = "off";
+  const img = document.getElementById("ad-img");
+  img.removeAttribute("src");
+  document.getElementById("ad-note").textContent = "arrancando el emulador del worktree...";
+  document.getElementById("android").classList.add("open");
+  renderAndroidHead({});
+  applyAdDock();
+  pollAndroidState();
+}
+
+function renderAndroidHead(st) {
+  const w = state.workers.find(x => x.id === ad.worker) || {};
+  document.getElementById("ad-wk").textContent = w.ticket || ad.worker || "";
+  const label = { ready: "encendido", booting: "arrancando", error: "error", off: "apagado" }[st.status || "off"];
+  const el = document.getElementById("ad-st");
+  el.textContent = label; el.className = "ad-st " + (st.status || "off");
+  document.getElementById("ad-avd").textContent = st.avd ? `${st.avd} · ${st.serial}` : "";
+}
+
+async function pollAndroidState() {
+  if (!ad.open || ad.stateBusy) return;
+  ad.stateBusy = true;
+  const stage = document.getElementById("ad-stage");
+  const dpr = window.devicePixelRatio || 1;
+  try {
+    const st = await adAPI(`state?w=${Math.round(stage.clientWidth * dpr)}&h=${Math.round(stage.clientHeight * dpr)}`);
+    if (!ad.open) return;
+    ad.status = st.status;
+    renderAndroidHead(st);
+    const note = document.getElementById("ad-note");
+    if (st.status === "booting") note.textContent = `arrancando ${st.avd || "el emulador"}... (la primera vez puede tardar un minuto)`;
+    else if (st.status === "error") note.textContent = "no se pudo arrancar el emulador: " + (st.error || "");
+    else if (st.status === "off") note.textContent = st.error || "emulador apagado";
+    else if (!st.seq && !ad.seq) note.textContent = "esperando la pantalla...";
+  } catch (e) {
+    document.getElementById("ad-note").textContent = "no se pudo abrir el emulador: " + e.message;
+  } finally { ad.stateBusy = false; }
+}
+
+async function pollAndroidFrame() {
+  if (!ad.open || ad.frameBusy || ad.status !== "ready") return;
+  ad.frameBusy = true;
+  try {
+    const res = await fetch(`/api/android/${encodeURIComponent(ad.worker)}/frame?seq=${ad.seq}`);
+    if (res.status === 200) {
+      ad.seq = Number(res.headers.get("X-Frame-Seq")) || ad.seq + 1;
+      const url = URL.createObjectURL(await res.blob());
+      const img = document.getElementById("ad-img");
+      img.onload = () => { if (ad.imgURL && ad.imgURL !== url) URL.revokeObjectURL(ad.imgURL); ad.imgURL = url; };
+      img.src = url;
+      document.getElementById("ad-note").textContent = "";
+    }
+  } catch (e) { /* siguiente vuelta */ }
+  finally { ad.frameBusy = false; }
+}
+setInterval(pollAndroidFrame, 70);
+setInterval(pollAndroidState, 1000);
+window.addEventListener("resize", () => { if (ad.open) pollAndroidState(); });
+
+// Cola: toques, arrastres y teclas llegan en orden.
+let adQueue = Promise.resolve();
+function adInput(t, params) {
+  if (!ad.open) return adQueue;
+  const q = new URLSearchParams({ t, ...(params || {}) });
+  adQueue = adQueue.then(() => adAPI(`input?${q}`)).catch(e => msg(e.message));
+  return adQueue;
+}
+
+// adPoint: el punto en pixeles del cuadro (iw x ih), o null fuera de la imagen.
+function adPoint(e, clamp) {
+  const img = document.getElementById("ad-img");
+  if (!img.naturalWidth) return null;
+  const r = img.getBoundingClientRect();
+  let x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  if (!clamp && (x < 0 || y < 0 || x > 1 || y > 1)) return null;
+  x = Math.min(Math.max(x, 0), 1); y = Math.min(Math.max(y, 0), 1);
+  return { x: Math.round(x * img.naturalWidth), y: Math.round(y * img.naturalHeight), iw: img.naturalWidth, ih: img.naturalHeight };
+}
+
+(() => {
+  const stage = document.getElementById("ad-stage");
+  stage.addEventListener("mousedown", e => {
+    e.preventDefault();
+    setBrFocus(false);
+    setAdFocus(true);
+    if (e.button !== 0) return;
+    const p = adPoint(e, false);
+    if (!p) return;
+    ad.down = true;
+    adInput("down", p);
+  });
+  // Arrastre: se manda el ultimo punto cada ~30 ms (sin acumular cola).
+  window.addEventListener("mousemove", e => {
+    if (!ad.down) return;
+    ad.pendingMove = adPoint(e, true);
+    const now = Date.now();
+    if (now - ad.moveAt < 30) return;
+    ad.moveAt = now;
+    const p = ad.pendingMove; ad.pendingMove = null;
+    if (p) adInput("move", p);
+  });
+  window.addEventListener("mouseup", e => {
+    if (!ad.down) return;
+    ad.down = false;
+    const p = adPoint(e, true);
+    if (p) adInput("up", p);
+  });
+  let wheelAcc = { dy: 0, at: null };
+  stage.addEventListener("wheel", e => {
+    e.preventDefault();
+    wheelAcc.dy += e.deltaY;
+    if (wheelAcc.at) return;
+    const p = adPoint(e, true);
+    wheelAcc.at = setTimeout(() => {
+      if (p) adInput("wheel", { ...p, dy: Math.round(wheelAcc.dy) });
+      wheelAcc = { dy: 0, at: null };
+    }, 60);
+  }, { passive: false });
+  document.getElementById("ad-back").onclick = () => adInput("back");
+  document.getElementById("ad-home").onclick = () => adInput("home");
+  document.getElementById("ad-recents").onclick = () => adInput("recents");
+  document.getElementById("ad-rotate").onclick = () => adInput("rotate");
+  document.getElementById("ad-stop").onclick = () => { if (ad.open) toggleAndroid(); };
+  // Divisor entre lo de la izquierda (terminal / navegador) y Android.
+  const right = document.querySelector(".right");
+  right.appendChild(document.getElementById("android"));
+  const bar = document.createElement("div");
+  bar.id = "ad-split"; bar.title = "arrastra para cambiar el ancho";
+  right.appendChild(bar);
+  try { const w = localStorage.getItem("vc-ad-w"); if (w) right.style.setProperty("--ad-w", w); } catch (e) { /* sin storage */ }
+  bar.addEventListener("mousedown", e => {
+    e.preventDefault();
+    bar.classList.add("drag"); document.body.classList.add("br-dragging");
+    const move = ev => {
+      const r = right.getBoundingClientRect();
+      const left = br.open && br.docked ? 280 + 320 : 280; // terminal (y navegador) minimos
+      const w = Math.round(Math.min(Math.max(r.right - ev.clientX, 240), r.width - left));
+      right.style.setProperty("--ad-w", w + "px");
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      bar.classList.remove("drag"); document.body.classList.remove("br-dragging");
+      try { localStorage.setItem("vc-ad-w", right.style.getPropertyValue("--ad-w")); } catch (e) { /* sin storage */ }
+      termCache.key = ""; measure(); if (br.open) pollBrowserState(true); pollAndroidState();
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  });
+})();
+
+// Teclas que se mandan por nombre (el resto de caracteres va como texto).
+const AD_KEYS = ["Enter", "Backspace", "Tab", "Delete", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
+
+// androidKey: true si la tecla fue para el emulador (solo con el foco en el panel).
+function androidKey(e) {
+  if (!ad.focus) return false;
+  if (e.ctrlKey && e.shiftKey) return false; // atajos del panel
+  if (e.ctrlKey && !e.altKey && ["j", "k"].includes(e.key.toLowerCase())) { setAdFocus(false); return false; }
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === "Escape") { setAdFocus(false); return true; }
+  if (e.ctrlKey && e.key.toLowerCase() === "v") {
+    (navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.reject())
+      .then(t => t && adInput("text", { s: t })).catch(() => msg("no se pudo leer el portapapeles"));
+    return true;
+  }
+  if (AD_KEYS.includes(e.key)) { adInput("key", { key: e.key }); return true; }
+  if (e.key.length === 1 && !e.ctrlKey && !e.altKey) { adInput("text", { s: e.key }); return true; }
   return true;
 }
 
@@ -2607,6 +2864,13 @@ async function handleUIEvent(ev) {
       toggleBrowser();
     } else brFollow(ev.worker);
     msg(`${who}: probando ${ev.url || "en el navegador"}`);
+  } else if (ev.kind === "android") {
+    // La IA usa el emulador de su worktree: se abre el panel Android si estas
+    // mirando ese worktree (y no esta abierto ya para otro).
+    if (ad.open) return;
+    if (state.selected !== ev.worker) { msg(`${who} esta probando en su emulador Android (Ctrl+J/K para ir)`); return; }
+    toggleAndroid(ev.worker);
+    msg(`${who}: probando en el emulador Android`);
   } else if (ev.kind === "file") {
     await revealInExplorer(ev.worker, ev.path);
     msg(`${who}: ${ev.note || "te muestra " + ev.path}`);
@@ -3977,7 +4241,13 @@ document.addEventListener("keydown", e => {
   // input (sin preventDefault); solo los Ctrl+atajos del panel siguen de largo.
   if (newwt.open) { newwtKey(e); return; }
   if (sendai.open) { sendaiKey(e); return; }
+  if (ad.open && androidKey(e)) return;
   if (br.open && browserKey(e)) return;
+  if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "y" && !proj.open) {
+    e.preventDefault(); e.stopPropagation();
+    toggleAndroid();
+    return;
+  }
   if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o" && !proj.open) {
     e.preventDefault(); e.stopPropagation();
     openSections().filter(f => f !== toggleBrowser).forEach(close => close());

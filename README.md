@@ -240,6 +240,29 @@ cuenta distinta), `:prof` lista y `:prof -` borra el override. El trust de
 folders de Claude es por perfil: usar el correcto evita el dialogo "do you
 trust this folder".
 
+## Emulador Android (AN)
+
+En la app de escritorio el boton **AN** (o `Ctrl+Shift+Y`) acopla a la derecha
+de la terminal (y del navegador, si esta acoplado) el emulador Android del
+worktree: un `emulator -no-window -read-only` por worktree, que arranca al abrir
+el panel y se apaga al cerrarlo o con «apagar» (y solo, tras 15 min sin uso).
+Clic = toque, arrastrar = deslizar, rueda = scroll; con el foco en el panel el
+teclado escribe en el dispositivo (`esc` lo suelta).
+
+Requiere el SDK de Android (`~/Android/Sdk` o `ANDROID_HOME`: `emulator` y
+`platform-tools/adb`), al menos un AVD y KVM. El AVD sale de `android_avd` en
+el workspace (por defecto el primero de `~/.android/avd`, en orden alfabetico):
+
+```json
+{ "name": "mi-proyecto", "root": "/ruta", "android_avd": "Pixel_8_API_35" }
+```
+
+Los agentes lo manejan con las herramientas `android_*` del MCP de versecam
+(`android_screenshot`, `android_ui_dump`, `android_tap`, `android_swipe`,
+`android_type`, `android_key`, `android_open_url`, `android_install_apk`):
+el mismo emulador que ve el usuario. Si la IA lo usa y estas mirando ese
+worktree, el panel se abre solo.
+
 ## Servicios
 
 Formato de `services_conf` (una linea por servicio):

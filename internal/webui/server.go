@@ -77,6 +77,7 @@ func Mux(static fs.FS) *http.ServeMux {
 	mux.HandleFunc("POST /api/workers/{id}/sessions/{sess}/send", handleSessionSend)
 	mux.HandleFunc("GET /api/workers/{id}/sessions/{sess}/send", handleSessionSend)
 	registerBrowser(mux)
+	registerAndroid(mux)
 	mux.HandleFunc("GET /api/workers/{id}/sessions/{sess}/keys", handleSessionKeys)
 
 	return mux
