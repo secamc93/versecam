@@ -202,6 +202,22 @@ func transcriptMTime(projectDir string) func(id string) (time.Time, bool) {
 	}
 }
 
+// registeredSession lee <config>/sessions/<pid>.json (Claude Code >= 2.1).
+func registeredSession(configDir string, pid int) string {
+	raw, err := os.ReadFile(filepath.Join(configDir, "sessions", strconv.Itoa(pid)+".json"))
+	if err != nil {
+		return ""
+	}
+	var reg struct {
+		PID       int    `json:"pid"`
+		SessionID string `json:"sessionId"`
+	}
+	if json.Unmarshal(raw, &reg) != nil || reg.PID != pid || strings.ContainsAny(reg.SessionID, "/\\.") {
+		return ""
+	}
+	return reg.SessionID
+}
+
 // procStart: el mtime de /proc/<pid> es la hora de arranque del proceso.
 func procStart(pid int) time.Time {
 	if info, err := os.Stat("/proc/" + strconv.Itoa(pid)); err == nil {
@@ -239,6 +255,15 @@ func transcriptForPID(pid int) string {
 
 	slug := projectSlug(cwd)
 	dir := filepath.Join(configDir, "projects", slug)
+	// Lo exacto: el CLI registra su sesion ACTUAL en sessions/<pid>.json y
+	// la actualiza con /resume, /clear y compañia (la deduccion por fechas de
+	// abajo se equivoca justo ahi: se queda con la sesion con la que arranco).
+	if id := registeredSession(configDir, pid); id != "" {
+		path := filepath.Join(dir, id+".jsonl")
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+	}
 	if id := sessionIDForProc(pid, slug, dir, started); id != "" {
 		path := filepath.Join(dir, id+".jsonl")
 		if _, err := os.Stat(path); err == nil {
