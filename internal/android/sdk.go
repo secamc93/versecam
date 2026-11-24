@@ -4,9 +4,10 @@
 //
 // Igual que el navegador (internal/browser), el emulador es perezoso: arranca
 // cuando se abre el panel o cuando la IA usa una herramienta android_*, y se
-// apaga al cerrar el panel, al pulsar «apagar» o si nadie lo usa en un rato
-// (ver Reap). Corre sin ventana (-no-window) y con -read-only, asi varios
-// worktrees pueden levantar el mismo AVD a la vez sin pisarse.
+// apaga al pulsar «apagar» o si nadie lo usa en un rato (ver Reap); cerrar el
+// panel solo lo oculta. Cada worktree tiene su propio AVD, clonado del base la
+// primera vez (ver WorkerAVD): lo instalado y la sesion de la app sobreviven
+// a los reinicios, como el perfil del navegador del worktree.
 //
 // Imagen e input van por el gRPC del emulador (grpc.go, sin stubs
 // generados); lo que no tiene gRPC (uiautomator, instalar, abrir URL,
@@ -15,6 +16,7 @@ package android
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,12 +61,16 @@ func avdHome() string {
 }
 
 // AVDs lista los AVD instalados (los <nombre>.ini de ~/.android/avd), en
-// orden alfabetico.
+// orden alfabetico. Los clones de worktree (prefijo vc-) no son AVD base.
 func AVDs() []string {
 	matches, _ := filepath.Glob(filepath.Join(avdHome(), "*.ini"))
 	out := []string{}
 	for _, m := range matches {
-		out = append(out, strings.TrimSuffix(filepath.Base(m), ".ini"))
+		name := strings.TrimSuffix(filepath.Base(m), ".ini")
+		if strings.HasPrefix(name, workerAVDPrefix) {
+			continue
+		}
+		out = append(out, name)
 	}
 	sort.Strings(out)
 	return out
@@ -84,4 +90,100 @@ func PickAVD(want string, avail []string) (string, error) {
 		}
 	}
 	return "", errors.New("el AVD " + want + " (android_avd en la config) no existe; hay: " + strings.Join(avail, ", "))
+}
+
+// workerAVDPrefix marca los AVD que versecam clona para un worktree.
+const workerAVDPrefix = "vc-"
+
+// WorkerAVDName: el AVD propio del worktree, derivado del base. Solo letras,
+// numeros, punto, guion y guion bajo (lo que acepta el emulador).
+func WorkerAVDName(base, ws, worker string) string {
+	clean := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == '_':
+				return r
+			}
+			return '_'
+		}, s)
+	}
+	return workerAVDPrefix + clean(base) + "-" + clean(ws) + "-" + clean(worker)
+}
+
+// WorkerAVD devuelve el AVD propio del worktree y lo crea si no existe:
+// copia el config.ini del base (sin datos ni snapshots) y apunta a la misma
+// imagen del sistema. El primer arranque es en frio y crea su userdata; los
+// siguientes conservan lo que haya en el (apps, sesiones), como el perfil del
+// navegador de ese worktree.
+func WorkerAVD(base, ws, worker string) (string, error) {
+	name := WorkerAVDName(base, ws, worker)
+	home := avdHome()
+	dir := filepath.Join(home, name+".avd")
+	ini := filepath.Join(home, name+".ini")
+	if _, err := os.Stat(filepath.Join(dir, "config.ini")); err == nil {
+		if _, err := os.Stat(ini); err == nil {
+			return name, nil
+		}
+	}
+	baseIni, err := readIni(filepath.Join(home, base+".ini"))
+	if err != nil {
+		return "", fmt.Errorf("no se pudo leer el AVD base %s: %w", base, err)
+	}
+	baseDir := baseIni["path"]
+	if baseDir == "" {
+		baseDir = filepath.Join(home, base+".avd")
+	}
+	cfg, err := os.ReadFile(filepath.Join(baseDir, "config.ini"))
+	if err != nil {
+		return "", fmt.Errorf("no se pudo leer el config.ini de %s: %w", base, err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.ini"), workerConfig(cfg, name), 0o644); err != nil {
+		return "", err
+	}
+	target := baseIni["target"]
+	body := "avd.ini.encoding=UTF-8\npath=" + dir + "\npath.rel=avd/" + name + ".avd\n"
+	if target != "" {
+		body += "target=" + target + "\n"
+	}
+	if err := os.WriteFile(ini, []byte(body), 0o644); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+// workerConfig: el config.ini del base con el nombre del clon y sin las
+// rutas de datos que el base tenga fijadas (el clon crea las suyas).
+func workerConfig(cfg []byte, name string) []byte {
+	var out []string
+	for _, line := range strings.Split(string(cfg), "\n") {
+		key := strings.TrimSpace(strings.SplitN(line, "=", 2)[0])
+		switch key {
+		case "AvdId", "avd.ini.displayname", "disk.dataPartition.path":
+			continue
+		}
+		out = append(out, line)
+	}
+	for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+		out = out[:len(out)-1]
+	}
+	out = append(out, "AvdId = "+name, "avd.ini.displayname = "+name, "")
+	return []byte(strings.Join(out, "\n"))
+}
+
+func readIni(path string) (map[string]string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	vals := map[string]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		parts := strings.SplitN(line, "=", 2)
+		if len(parts) == 2 {
+			vals[strings.TrimSpace(parts[0])] = strings.TrimSpace(parts[1])
+		}
+	}
+	return vals, nil
 }

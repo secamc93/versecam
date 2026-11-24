@@ -1038,7 +1038,7 @@
       <button id="ad-back" title="atras">&#9665;</button><button id="ad-home" title="inicio">&#9675;</button><button id="ad-recents" title="recientes">&#9634;</button>
       <button id="ad-rotate" title="rotar la pantalla">&#10227;</button>
       <span class="sp"></span>
-      <button id="ad-stop" title="apagar el emulador y cerrar el panel">apagar</button>
+      <button id="ad-stop" title="apagar el emulador de este worktree (lo instalado se conserva)">apagar</button>
     </div>
     <div id="ad-stage" tabindex="0"><img id="ad-img" alt=""><div id="ad-note"></div></div>
     <div class="exp-foot">clic = toque &middot; arrastra = deslizar &middot; rueda = scroll &middot; con el foco escribe el teclado &middot; <b>esc</b> lo suelta &middot;
@@ -1507,6 +1507,7 @@ function selectWorker(id) {
   if (!id || id === state.selected) return;
   state.selected = id;
   brFollow(id);
+  adFollow(id);
   renderCards(); renderServices();
   loadSessions(true).then(pollScreen);
 }
@@ -1763,6 +1764,7 @@ function moveWorker(delta) {
   idx = idx < 0 ? 0 : (idx + delta + ids.length) % ids.length;
   state.selected = ids[idx];
   brFollow(state.selected);
+  adFollow(state.selected);
   renderCards(); renderServices();
   loadSessions(true).then(pollScreen);
 }
@@ -2639,15 +2641,14 @@ function applyAdDock() {
 }
 
 // toggleAndroid abre el panel para el worktree (por defecto el elegido) o lo
-// cierra apagando su emulador.
+// cierra. Cerrar solo oculta: el emulador es del worktree y sigue vivo, como
+// el navegador. Para apagarlo esta «apagar» (stopAndroid).
 function toggleAndroid(worker) {
   if (ad.open) {
-    const id = ad.worker;
     ad.open = false; ad.seq = 0; ad.status = "off";
     setAdFocus(false);
     document.getElementById("android").classList.remove("open");
     applyAdDock();
-    api(`/api/android/${encodeURIComponent(id)}/stop`).then(() => msg("emulador Android apagado")).catch(e => msg(e.message));
     return;
   }
   ad.open = true; ad.worker = worker || state.selected; ad.seq = 0; ad.status = "off";
@@ -2657,6 +2658,26 @@ function toggleAndroid(worker) {
   document.getElementById("android").classList.add("open");
   renderAndroidHead({});
   applyAdDock();
+  pollAndroidState();
+}
+
+// stopAndroid apaga el emulador del worktree del panel y cierra el panel. Lo
+// instalado queda en el AVD del worktree para el proximo arranque.
+function stopAndroid() {
+  if (!ad.open) return;
+  const id = ad.worker;
+  toggleAndroid();
+  api(`/api/android/${encodeURIComponent(id)}/stop`).then(() => msg("emulador Android apagado")).catch(e => msg(e.message));
+}
+
+// adFollow: con el panel abierto, el emulador sigue al worktree seleccionado
+// (cada worktree tiene el suyo), igual que el navegador acoplado (brFollow).
+function adFollow(id) {
+  if (!ad.open || !id || ad.worker === id) return;
+  ad.worker = id; ad.seq = 0; ad.status = "off";
+  document.getElementById("ad-img").removeAttribute("src");
+  document.getElementById("ad-note").textContent = "arrancando el emulador del worktree...";
+  renderAndroidHead({});
   pollAndroidState();
 }
 
@@ -2772,7 +2793,7 @@ function adPoint(e, clamp) {
   document.getElementById("ad-home").onclick = () => adInput("home");
   document.getElementById("ad-recents").onclick = () => adInput("recents");
   document.getElementById("ad-rotate").onclick = () => adInput("rotate");
-  document.getElementById("ad-stop").onclick = () => { if (ad.open) toggleAndroid(); };
+  document.getElementById("ad-stop").onclick = () => stopAndroid();
   // Divisor entre lo de la izquierda (terminal / navegador) y Android.
   const right = document.querySelector(".right");
   right.appendChild(document.getElementById("android"));
@@ -2867,8 +2888,8 @@ async function handleUIEvent(ev) {
   } else if (ev.kind === "android") {
     // La IA usa el emulador de su worktree: se abre el panel Android si estas
     // mirando ese worktree (y no esta abierto ya para otro).
-    if (ad.open) return;
-    if (state.selected !== ev.worker) { msg(`${who} esta probando en su emulador Android (Ctrl+J/K para ir)`); return; }
+    if (state.selected !== ev.worker) { if (!ad.open || ad.worker !== ev.worker) msg(`${who} esta probando en su emulador Android (Ctrl+J/K para ir)`); return; }
+    if (ad.open) { adFollow(ev.worker); return; }
     toggleAndroid(ev.worker);
     msg(`${who}: probando en el emulador Android`);
   } else if (ev.kind === "file") {

@@ -151,7 +151,11 @@ func Start(ws, worker, avd string) (Instance, error) {
 		if err != nil {
 			return err
 		}
-		name, err := PickAVD(avd, AVDs())
+		base, err := PickAVD(avd, AVDs())
+		if err != nil {
+			return err
+		}
+		name, err := WorkerAVD(base, ws, worker)
 		if err != nil {
 			return err
 		}
@@ -191,13 +195,12 @@ func Start(ws, worker, avd string) (Instance, error) {
 	return inst, err
 }
 
-// emulatorArgs: sin ventana ni audio, -read-only (varias instancias del mismo
-// AVD a la vez; no guarda snapshot) y gRPC con el token de la consola.
+// emulatorArgs: sin ventana ni audio y gRPC con el token de la consola. Sin
+// -read-only: el AVD es del worktree (WorkerAVD), asi que guarda sus datos.
 func emulatorArgs(avd string, console, grpc int) []string {
 	return []string{
 		"-avd", avd,
 		"-no-window", "-no-audio", "-no-boot-anim", "-no-metrics",
-		"-read-only",
 		"-port", strconv.Itoa(console),
 		"-grpc", strconv.Itoa(grpc), "-grpc-use-token",
 	}

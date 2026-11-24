@@ -1,6 +1,8 @@
 package android
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -105,10 +107,80 @@ func TestCmdlineHasPort(t *testing.T) {
 
 func TestEmulatorArgs(t *testing.T) {
 	got := strings.Join(emulatorArgs("Velocity_35", 5560, 8560), " ")
-	for _, want := range []string{"-avd Velocity_35", "-no-window", "-read-only", "-port 5560", "-grpc 8560", "-grpc-use-token"} {
+	for _, want := range []string{"-avd Velocity_35", "-no-window", "-port 5560", "-grpc 8560", "-grpc-use-token"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("faltan %q en %q", want, got)
 		}
+	}
+	// El AVD es del worktree: tiene que guardar sus datos entre arranques.
+	if strings.Contains(got, "-read-only") {
+		t.Errorf("con -read-only el worktree pierde lo instalado: %q", got)
+	}
+}
+
+func TestWorkerAVDName(t *testing.T) {
+	got := WorkerAVDName("Velocity_35", "velocity", "LOG-5233 a/b")
+	if got != "vc-Velocity_35-velocity-LOG-5233_a_b" {
+		t.Fatalf("nombre del AVD del worktree: %q", got)
+	}
+	if WorkerAVDName("A", "ws", "w1") == WorkerAVDName("A", "ws", "w2") {
+		t.Fatal("dos worktrees no pueden compartir AVD")
+	}
+}
+
+func TestWorkerConfig(t *testing.T) {
+	base := "AvdId = Velocity_35\navd.ini.displayname = Velocity 35\ndisk.dataPartition.path = <temp>\nhw.lcd.width = 1080\n"
+	got := string(workerConfig([]byte(base), "vc-x"))
+	for _, want := range []string{"AvdId = vc-x", "avd.ini.displayname = vc-x", "hw.lcd.width = 1080"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("falta %q en %q", want, got)
+		}
+	}
+	for _, bad := range []string{"Velocity_35", "<temp>"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("sobra %q en %q", bad, got)
+		}
+	}
+}
+
+func TestWorkerAVD_ClonaUnaVezYNoSeListaComoBase(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ANDROID_AVD_HOME", home)
+	baseDir := filepath.Join(home, "Base_35.avd")
+	if err := os.MkdirAll(baseDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(home, "Base_35.ini"), []byte("path="+baseDir+"\ntarget=android-35\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(baseDir, "config.ini"), []byte("AvdId = Base_35\nhw.lcd.width = 1080\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(baseDir, "userdata-qemu.img.qcow2"), []byte("datos del base"), 0o644)
+
+	name, err := WorkerAVD("Base_35", "ws", "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, name+".avd")
+	if _, err := os.Stat(filepath.Join(dir, "config.ini")); err != nil {
+		t.Fatalf("el clon no tiene config.ini: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "userdata-qemu.img.qcow2")); err == nil {
+		t.Fatal("el clon no debe copiar los datos del base")
+	}
+	ini, _ := os.ReadFile(filepath.Join(home, name+".ini"))
+	if !strings.Contains(string(ini), "path="+dir) || !strings.Contains(string(ini), "target=android-35") {
+		t.Fatalf("ini del clon: %q", ini)
+	}
+
+	// Lo que el worktree guarde en su AVD sobrevive: no se vuelve a clonar.
+	_ = os.WriteFile(filepath.Join(dir, "config.ini"), []byte("marca"), 0o644)
+	if again, err := WorkerAVD("Base_35", "ws", "w1"); err != nil || again != name {
+		t.Fatalf("segunda vez: %q %v", again, err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "config.ini")); string(raw) != "marca" {
+		t.Fatal("el AVD del worktree se reescribio")
+	}
+
+	if got := AVDs(); len(got) != 1 || got[0] != "Base_35" {
+		t.Fatalf("los clones no son AVD base: %v", got)
 	}
 }
 
