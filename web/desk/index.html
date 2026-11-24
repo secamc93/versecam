@@ -179,7 +179,17 @@
   .card .ag .cx { font: 10px var(--mono); width: 28px; text-align: right; flex: none; }
   .logo-chip { width: 16px; height: 16px; flex: none; display: inline-grid; place-items: center; border-radius: 4px;
     font: 700 8.5px var(--mono); }
-  .logo-chip.claude { color: #1a1200; background: #e0a36a; }
+  .logo-chip.claude { background: rgba(217,119,87,.14); }
+  .logo-chip.claude svg { width: 12px; height: 12px; display: block; fill: #d97757;
+    transition: transform .3s ease; }
+  /* Mientras el agente trabaja el spark gira y late, como el spinner de Claude Code. */
+  .logo-chip.claude.spin svg { animation: cc-spin 2.4s linear infinite, cc-pulse 1.2s ease-in-out infinite;
+    animation-delay: var(--ph, 0s); }
+  .logo-chip.claude.spin { animation: cc-glow 1.2s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+  @keyframes cc-spin { to { rotate: 360deg; } }
+  @keyframes cc-pulse { 0%,100% { scale: .82; } 50% { scale: 1.08; } }
+  @keyframes cc-glow { 0%,100% { box-shadow: 0 0 0 0 rgba(217,119,87,0); } 50% { box-shadow: 0 0 6px 0 rgba(217,119,87,.45); } }
+  @media (prefers-reduced-motion: reduce) { .logo-chip.claude.spin, .logo-chip.claude.spin svg { animation: none; } }
   .logo-chip.codex { color: #eef2e6; background: #3a3d46; }
   .logo-chip.kimi { color: #0e0d07; background: #cfc4a0; }
   .logo-chip.sh { color: var(--muted); background: var(--raised); }
@@ -672,6 +682,8 @@
   .exp-body { flex: 1; display: grid; grid-template-columns: 320px 1fr; min-height: 0; }
   .exp-tree { overflow-y: auto; border-right: 1px solid var(--line); padding: 8px 4px; font-size: 12px; }
   .exp-row { padding: 1px 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .exp-row { cursor: pointer; user-select: none; }
+  .exp-row:hover { background: rgba(255,255,255,.05); }
   .exp-row.sel { background: rgba(127,178,255,.18); outline: 1px solid rgba(127,178,255,.45); }
   .exp-row .dirname { color: var(--cyan); }
   .fico { width: 13px; height: 13px; vertical-align: -2px; margin-right: 5px; }
@@ -1052,10 +1064,10 @@
     <div class="exp-wts" id="exp-wts"></div>
     <div class="exp-body">
       <div class="exp-tree" id="exp-tree"></div>
-      <div class="exp-code" id="exp-code"><div class="exp-empty">muevete con j/k: el archivo se muestra aqui</div></div>
+      <div class="exp-code" id="exp-code"><div class="exp-empty">clic o j/k: el archivo se muestra aqui</div></div>
     </div>
     <div class="exp-foot">
-      <b>j/k</b> archivo &middot; <b>l/enter</b> carpeta &middot; <b>h</b> colapsar &middot;
+      <b>clic</b> o <b>j/k</b> archivo &middot; <b>l/enter</b> carpeta &middot; <b>h</b> colapsar &middot;
       <b>J/K u f b</b> codigo &middot; <b>s</b> enviar a IA &middot; <b>r</b> recargar &middot; <b>c</b> todo/cambios &middot; <b>[ ]</b> worktree &middot; <b>q/esc/C-d</b> cerrar &middot;
       el codigo se recarga solo si la IA lo cambia
     </div>
@@ -1316,9 +1328,16 @@ function tasksHtml(w) {
 }
 
 // Logo de cada CLI como chip de color (claude, codex, kimi, shell).
+// Claude usa su spark oficial (simple-icons) y gira mientras trabaja.
+const CLAUDE_PATH = "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z";
 const LOGOS = { claude: "CC", codex: ">_", kimi: "K", sh: "$" };
-function logoChip(cli) {
+function logoChip(cli, working) {
   const k = LOGOS[cli] ? cli : "claude";
+  if (k === "claude") {
+    // El DOM se repinta seguido: la fase sale del reloj para que el giro no salte.
+    const ph = working ? ` style="--ph:-${(Date.now() % 2400) / 1000}s"` : "";
+    return `<span class="logo-chip claude ${working ? "spin" : ""}"${ph} title="Claude Code"><svg viewBox="0 0 24 24"><path d="${CLAUDE_PATH}"/></svg></span>`;
+  }
   return `<span class="logo-chip ${k}">${esc(LOGOS[k])}</span>`;
 }
 // sessionCli recuerda el CLI de cada sesion (lo trae /sessions) para pintar
@@ -1344,7 +1363,7 @@ function agentList(w) {
     return `
       <div class="ag ${here ? "act" : ""} ${a.status === "working" ? "work" : ""}"
            data-worker="${esc(w.id)}" data-session="${esc(a.session)}" title="${esc(a.task || "")}">
-        ${logoChip(sessionCli.get(a.session) || (label.startsWith("sh") ? "sh" : "claude"))}
+        ${logoChip(sessionCli.get(a.session) || (label.startsWith("sh") ? "sh" : "claude"), a.status === "working")}
         <span class="lb">${esc(label)}</span>
         <span class="dt">${esc(detail)}</span>
         <span class="bar"><i style="width:${a.ctx_pct || 0}%;background:${ctxColor(a.ctx_pct)}"></i></span>
@@ -1605,7 +1624,7 @@ async function loadSessions(pickDefault) {
 
 // Iconos inline de cada CLI: el spark de Claude (Anthropic) y la K de Kimi.
 const CLI_ICONS = {
-  claude: `<svg class="tab-ico" viewBox="0 0 24 24"><path fill="#d97757" d="M12 1.5l2 6.7 6.7-2-4.7 5.3 4.7 5.3-6.7-2-2 6.7-2-6.7-6.7 2 4.7-5.3-4.7-5.3 6.7 2z"/></svg>`,
+  claude: `<svg class="tab-ico" viewBox="0 0 24 24"><path fill="#d97757" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>`,
   kimi: `<svg class="tab-ico" viewBox="0 0 24 24"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#0d1117"/><path fill="#25e2a4" d="M7 4.5h3.2v6.1L15.4 4.5h4L13.6 11l6 8.5h-4l-4.2-6.2-1.2 1.4v4.8H7z"/></svg>`,
   codex: `<svg class="tab-ico" viewBox="0 0 24 24" aria-label="Codex"><path fill="#f7f7f2" d="M12 2.2 18.2 5.8v7.1L12 16.5l-6.2-3.6V5.8L12 2.2Zm0 2.4L7.9 7v4.7l4.1 2.4 4.1-2.4V7L12 4.6Z"/><path fill="#f7f7f2" d="m12 8.1 2.4 1.4v2.8L12 13.7l-2.4-1.4V9.5L12 8.1Z"/></svg>`
 };
@@ -1614,9 +1633,9 @@ function renderTabs() {
   const w = state.workers.find(x => x.id === state.selected);
   const agentBy = new Map(((w && w.agents) || []).map(a => [a.session, a]));
   const tabs = state.sessions.map(s => {
-    const logo = logoChip(s.kind === "agent" ? (s.cli || "claude") : "sh");
-    const profile = s.profile ? `<span class="tab-prof">${esc(s.profile)}</span>` : "";
     const a = agentBy.get(s.session);
+    const logo = logoChip(s.kind === "agent" ? (s.cli || "claude") : "sh", a && a.status === "working");
+    const profile = s.profile ? `<span class="tab-prof">${esc(s.profile)}</span>` : "";
     const dot = a && a.status === "working" ? "work" : a && a.status === "waiting" ? "wait" : "";
     return `<span class="tab ${s.session === state.active ? "active" : ""}" data-session="${esc(s.session)}">${logo}<span>${esc(s.label)}</span>${profile}<span class="tdot ${dot}"></span></span>`;
   }).join("");
@@ -2193,7 +2212,7 @@ function renderExplorer() {
         (exp.all && exp.changedDirs.has(n.rel) ? `<span class="chg-dot" title="tiene cambios"></span>` : "")
       : `&nbsp;&nbsp;${fileIcon(n.name)}<span class="st-${esc(exp.changed[n.rel] || "")}">${esc(n.name)}</span>` +
         (exp.changed[n.rel] ? ` <span class="st-${esc(exp.changed[n.rel])}">${esc(exp.changed[n.rel])}</span>` : "");
-    return `<div class="exp-row ${i === exp.sel ? "sel" : ""}">${pad}${body}</div>`;
+    return `<div class="exp-row ${i === exp.sel ? "sel" : ""}" data-i="${i}">${pad}${body}</div>`;
   }).join("") || `<div class="exp-empty">carpeta vacia</div>`;
 
   const sel = document.querySelector(".exp-row.sel");
@@ -2205,7 +2224,7 @@ async function previewSelected() {
   if (!item || item.n.dir) {
     exp.fileRel = null;
     document.getElementById("exp-code").innerHTML =
-      `<div class="exp-empty">muevete con j/k: el archivo se muestra aqui</div>`;
+      `<div class="exp-empty">clic o j/k: el archivo se muestra aqui</div>`;
     renderExplorer();
     return;
   }
@@ -2255,6 +2274,19 @@ function explorerCollapse() {
   const idx = exp.flat.findIndex(x => x.n.dir && x.n.rel === parentRel);
   if (idx >= 0) { exp.sel = idx; renderExplorer(); previewSelected(); }
 }
+
+// Raton en el arbol: un clic selecciona (y muestra el archivo) o abre/cierra
+// la carpeta, igual que j/k + l/h. Delegado porque el arbol se repinta entero.
+document.getElementById("exp-tree").addEventListener("click", e => {
+  const row = e.target.closest(".exp-row");
+  if (!row) return;
+  const i = +row.dataset.i;
+  const item = exp.flat[i];
+  if (!item) return;
+  exp.sel = i;
+  if (item.n.dir) { explorerOpenNode(); previewSelected(); }
+  else { renderExplorer(); previewSelected(); }
+});
 
 function moveExpSel(delta) {
   if (!exp.flat.length) return;
@@ -2970,7 +3002,7 @@ function renderSendAI() {
   const list = document.getElementById("sa-list");
   list.innerHTML = sendai.targets.map((t, i) => `
     <div class="ln-row ${i === sendai.sel ? "sel" : ""}" data-i="${i}">
-      ${logoChip(sessionCli.get(t.session) || "claude")}
+      ${logoChip(sessionCli.get(t.session) || "claude", t.status === "working")}
       <span class="nm" style="flex:none">${esc(t.label)}</span>
       <span class="wk">${esc(t.ticket)}</span>
       <span class="tk">${esc(t.task)}</span>
