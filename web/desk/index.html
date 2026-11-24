@@ -2306,7 +2306,11 @@ const br = { open: false, seq: 0, worker: null, focus: false, frameBusy: false, 
   docked: (() => { try { return localStorage.getItem("vc-br-dock") !== "0"; } catch (e) { return true; } })() };
 // Panel Android (ver "Android (AN)" mas abajo).
 const ad = { open: false, worker: null, seq: 0, focus: false, frameBusy: false, stateBusy: false, imgURL: null,
-  status: "off", down: false, moveAt: 0, pendingMove: null };
+  status: "off", down: false, moveAt: 0, pendingMove: null, wanted: new Set() };
+
+// ad.wanted: los worktrees que tienen el panel Android abierto. Cada worktree
+// es independiente: pasar a uno que no lo pidio no arranca un emulador nuevo.
+// Vive solo en esta sesion de la app: al reabrirla nada arranca solo.
 
 // applyDock pone o quita la vista lado a lado y re-mide terminal y navegador.
 function applyDock() {
@@ -2673,17 +2677,29 @@ function applyAdDock() {
 }
 
 // toggleAndroid abre el panel para el worktree (por defecto el elegido) o lo
-// cierra. Cerrar solo oculta: el emulador es del worktree y sigue vivo, como
-// el navegador. Para apagarlo esta «apagar» (stopAndroid).
+// cierra, y lo recuerda solo para ese worktree. Cerrar solo oculta: el
+// emulador es del worktree y sigue vivo, como el navegador. Para apagarlo
+// esta «apagar» (stopAndroid).
 function toggleAndroid(worker) {
   if (ad.open) {
-    ad.open = false; ad.seq = 0; ad.status = "off";
-    setAdFocus(false);
-    document.getElementById("android").classList.remove("open");
-    applyAdDock();
+    ad.wanted.delete(ad.worker);
+    hideAndroid();
     return;
   }
-  ad.open = true; ad.worker = worker || state.selected; ad.seq = 0; ad.status = "off";
+  showAndroid(worker || state.selected);
+}
+
+// hideAndroid oculta el panel sin tocar lo que recuerda cada worktree.
+function hideAndroid() {
+  ad.open = false; ad.seq = 0; ad.status = "off";
+  setAdFocus(false);
+  document.getElementById("android").classList.remove("open");
+  applyAdDock();
+}
+
+function showAndroid(worker) {
+  ad.wanted.add(worker);
+  ad.open = true; ad.worker = worker; ad.seq = 0; ad.status = "off";
   const img = document.getElementById("ad-img");
   img.removeAttribute("src");
   document.getElementById("ad-note").textContent = "arrancando el emulador del worktree...";
@@ -2702,10 +2718,14 @@ function stopAndroid() {
   api(`/api/android/${encodeURIComponent(id)}/stop`).then(() => msg("emulador Android apagado")).catch(e => msg(e.message));
 }
 
-// adFollow: con el panel abierto, el emulador sigue al worktree seleccionado
-// (cada worktree tiene el suyo), igual que el navegador acoplado (brFollow).
+// adFollow: al cambiar de worktree el panel muestra el emulador de ese
+// worktree solo si alli estaba abierto; si no, se oculta (sin apagar el del
+// worktree anterior ni arrancar uno nuevo).
 function adFollow(id) {
-  if (!ad.open || !id || ad.worker === id) return;
+  if (!id) return;
+  if (!ad.wanted.has(id)) { if (ad.open) hideAndroid(); return; }
+  if (!ad.open) { showAndroid(id); return; }
+  if (ad.worker === id) return;
   ad.worker = id; ad.seq = 0; ad.status = "off";
   document.getElementById("ad-img").removeAttribute("src");
   document.getElementById("ad-note").textContent = "arrancando el emulador del worktree...";
@@ -2920,9 +2940,10 @@ async function handleUIEvent(ev) {
   } else if (ev.kind === "android") {
     // La IA usa el emulador de su worktree: se abre el panel Android si estas
     // mirando ese worktree (y no esta abierto ya para otro).
-    if (state.selected !== ev.worker) { if (!ad.open || ad.worker !== ev.worker) msg(`${who} esta probando en su emulador Android (Ctrl+J/K para ir)`); return; }
-    if (ad.open) { adFollow(ev.worker); return; }
-    toggleAndroid(ev.worker);
+    // Ese worktree queda con su panel abierto para cuando vuelvas a el.
+    ad.wanted.add(ev.worker);
+    if (state.selected !== ev.worker) { msg(`${who} esta probando en su emulador Android (Ctrl+J/K para ir)`); return; }
+    adFollow(ev.worker);
     msg(`${who}: probando en el emulador Android`);
   } else if (ev.kind === "file") {
     await revealInExplorer(ev.worker, ev.path);
