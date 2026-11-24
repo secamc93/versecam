@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"versecam/internal/android"
 	"versecam/internal/browser"
 	"versecam/internal/config"
 	"versecam/internal/tmuxx"
@@ -277,6 +278,11 @@ func toolContext(s *server, _ map[string]any) (string, error) {
 		state = "abierto"
 	}
 	fmt.Fprintf(&b, "navegador del worktree: %s, el usuario lo ve en la seccion BR\n", state)
+	if inst, ok := android.Load(s.ws, id); ok {
+		fmt.Fprintf(&b, "emulador Android del worktree: encendido (%s, %s), el usuario lo ve en el panel Android\n", inst.AVD, inst.Serial())
+	} else {
+		b.WriteString("emulador Android del worktree: apagado (se enciende solo al usar una herramienta android_*)\n")
+	}
 	return b.String(), nil
 }
 

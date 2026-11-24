@@ -16,9 +16,10 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"versecam/internal/uievents"
 
+	"versecam/internal/android"
 	"versecam/internal/config"
+	"versecam/internal/uievents"
 )
 
 const serverVersion = "1.0.0"
@@ -45,6 +46,9 @@ type server struct {
 	out   io.Writer
 
 	child *child // chrome-devtools-mcp (puede ser nil si no hay node)
+
+	andMu  sync.Mutex
+	andDev *android.Device // emulador del worktree (android.go), perezoso
 }
 
 // Run atiende al cliente MCP hasta que cierre stdin.
@@ -154,7 +158,18 @@ func (s *server) callTool(msg rpcMsg) {
 		s.fail(msg.ID, -32602, err.Error())
 		return
 	}
-	if handler, ok := ownHandlers[p.Name]; ok {
+	if handler, ok := imageHandlers[p.Name]; ok {
+		args := map[string]any{}
+		_ = json.Unmarshal(p.Arguments, &args)
+		content, err := handler(s, args)
+		if err != nil {
+			s.reply(msg.ID, toolResult(err.Error(), true))
+			return
+		}
+		s.reply(msg.ID, map[string]any{"content": content, "isError": false})
+		return
+	}
+	if handler, ok := ownHandlers[p.Name]; ok && handler != nil {
 		args := map[string]any{}
 		_ = json.Unmarshal(p.Arguments, &args)
 		text, err := handler(s, args)
@@ -196,7 +211,7 @@ func toolResult(text string, isError bool) map[string]any {
 func (s *server) instructions() string {
 	return fmt.Sprintf(`Estas corriendo dentro de versecam, el IDE local del usuario para orquestar agentes de terminal (claude, codex, kimi) sobre tmux y git worktrees. Workspace %q, worktree %q.
 
-Lo que ve el usuario en versecam: tarjetas de worktrees con sus agentes, la terminal de cada conversacion, servicios, explorador de archivos con cambios de git, y un navegador (seccion BR).
+Lo que ve el usuario en versecam: tarjetas de worktrees con sus agentes, la terminal de cada conversacion, servicios, explorador de archivos con cambios de git, un navegador (seccion BR) y un emulador Android (panel Android).
 
 Herramientas de este servidor:
 - context / worktrees / conversations: donde estas y que mas esta pasando (otros worktrees y otras conversaciones de IA en paralelo).
@@ -204,6 +219,7 @@ Herramientas de este servidor:
 - services / service_action / service_logs: estado, puertos, start/stop/restart y logs de los servicios del worktree. Revisa los logs antes de suponer por que algo falla.
 - git_changes / git_diff: lo que trae la rama del worktree contra su base, por repo.
 - show_file / show_url: mostrarle al usuario un archivo (se abre en el explorador de versecam) o una pagina (se abre en el navegador BR). Usalos cuando quieras que el usuario mire algo concreto.
+- android_*: el emulador Android de este worktree, el MISMO que el usuario ve en vivo en el panel Android de versecam. android_ui_dump (arbol con textos, ids y centro de cada elemento) y android_screenshot para mirar; android_tap / android_swipe / android_type / android_key para usarlo; android_open_url y android_install_apk. La primera llamada arranca el emulador si estaba apagado (puede tardar un minuto). Desde el emulador, el localhost de la maquina es 10.0.2.2.
 - notify: notificacion de escritorio para avisar algo importante (terminaste una tarea larga, necesitas una decision).
 
 Navegador: las herramientas de navegador de este servidor (navigate_page, click, fill, take_snapshot, take_screenshot, evaluate_script, list_console_messages, list_network_requests...) manejan el Chromium de este worktree, el MISMO que el usuario ve en vivo en la seccion BR de versecam. Para abrir, probar, inspeccionar o modificar paginas web (por ejemplo localhost del proyecto) usa SIEMPRE estas herramientas y no otros navegadores ni MCPs de navegador. Si cambias el DOM con evaluate_script el usuario lo ve; recuerda que eso no cambia el codigo fuente.`, s.ws, s.worker)
