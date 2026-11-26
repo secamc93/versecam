@@ -204,3 +204,37 @@ func Kill(session string) error {
 	SessionsInvalidate()
 	return err
 }
+
+// SetUserOption guarda un dato propio de versecam en la sesion (opcion de
+// usuario de tmux, "@nombre"). Vive y muere con la sesion: no hay que
+// limpiar nada cuando el agente se cierra.
+func SetUserOption(session, name, value string) error {
+	// "=sesion:" = sesion EXACTA (set-option no acepta "=" sin los dos puntos).
+	_, err := Run("set-option", "-t", exact(session)+":", "@"+name, value)
+	return err
+}
+
+// UserOptions lee varias opciones de usuario de la sesion en UNA llamada a
+// tmux (se consulta cada pocos segundos por agente). Las que no existan
+// vuelven vacias.
+func UserOptions(session string, names ...string) map[string]string {
+	out := make(map[string]string, len(names))
+	if len(names) == 0 || !Exists(session) {
+		return out
+	}
+	parts := make([]string, len(names))
+	for i, name := range names {
+		parts[i] = "#{@" + name + "}"
+	}
+	raw, err := Run("display-message", "-p", "-t", session, strings.Join(parts, "\x1f"))
+	if err != nil {
+		return out
+	}
+	values := strings.Split(strings.TrimRight(raw, "\n"), "\x1f")
+	for i, name := range names {
+		if i < len(values) {
+			out[name] = values[i]
+		}
+	}
+	return out
+}

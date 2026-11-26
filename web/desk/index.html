@@ -737,6 +737,34 @@
   .fl-room h5 span { color: var(--muted); letter-spacing: .5px; text-transform: none; font-weight: 400; font-size: 10px; }
   .fl-desks { display: flex; gap: 10px; flex-wrap: wrap; }
 
+  /* Jerarquia: un arbol por sala raiz. Debajo de cada sala van, en fila, las
+     conversaciones que sus agentes abrieron en otros worktrees
+     (start_conversation), cada una en su mini-sala, y asi recursivamente.
+     Las conexiones se dibujan en #fl-wires (SVG sobre el contenido). */
+  .fl-stage { position: relative; }
+  .fl-tree { display: flex; flex-direction: column; align-items: center; gap: 38px; }
+  .fl-kids { display: flex; gap: 16px; align-items: flex-start; justify-content: center; }
+  .fl-kids:empty { display: none; }
+  .fl-room.fl-child { border-style: dashed; }
+  .fl-room.fl-child h5 .by { color: var(--cyan); }
+  #fl-wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 0; }
+  #fl-wires path { fill: none; stroke: rgba(154,156,166,.45); stroke-width: 1.5; }
+  #fl-wires path.working { stroke: var(--cyan); stroke-dasharray: 6 6; animation: fl-wire .8s linear infinite; }
+  #fl-wires path.waiting { stroke: var(--amber); }
+  #fl-wires circle { fill: var(--line2); }
+  #fl-wires circle.working { fill: var(--cyan); }
+  @keyframes fl-wire { to { stroke-dashoffset: -12; } }
+  .fl-tree, .fl-room { position: relative; z-index: 1; }
+  .fl-role { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); white-space: nowrap;
+    font-size: 9.5px; font-weight: 700; letter-spacing: .8px; padding: 1px 8px; border-radius: 8px; display: none; }
+  .fl-st.lead .fl-role { display: block; color: #17181c; background: var(--acc); }
+  .fl-st.lead { border-color: var(--acc); }
+  .fl-st.lead.sel { border-color: var(--cyan); }
+  .fl-model { margin-left: 5px; font-size: 9.5px; font-weight: 600; padding: 0 5px; border-radius: 6px;
+    border: 1px solid var(--line2); color: var(--muted); }
+  .fl-model.opus { color: var(--magenta); border-color: currentColor; }
+  .fl-model.sonnet { color: var(--cyan); border-color: currentColor; }
+
   .fl-st { position: relative; width: 236px; height: 300px; border-radius: 10px; cursor: pointer;
     border: 1px solid transparent; transition: border-color .2s, background .2s; --c: var(--cyan); }
   .fl-st:hover { background: rgba(127,178,255,.03); }
@@ -4715,9 +4743,31 @@ function placeChildren(parent, kids, keep) {
   for (const child of [...parent.children]) {
     if (!kids.includes(child) && !(keep && keep(child))) {
       child.remove();
-      if (child.dataset.key) floor.els.delete(child.dataset.key);
+      // Un nodo que solo cambio de contenedor (un agente que paso a ser
+      // delegado) se sigue usando: no se olvida su clave.
+      if (child.dataset.key && !(floor.used && floor.used.has(child))) floor.els.delete(child.dataset.key);
     }
   }
+}
+
+// agentTree arma quien delego a quien: un agente es hijo de otro si este lo
+// abrio con start_conversation (a.parent) y el padre sigue vivo. Los demas
+// son raices y se agrupan en la sala de su worktree.
+function agentTree(workers) {
+  const nodes = [], bySess = new Map();
+  for (const w of workers) for (const a of w.agents || []) {
+    const n = { w, a, kids: [], parent: null };
+    nodes.push(n); bySess.set(a.session, n);
+  }
+  for (const n of nodes) {
+    let p = n.a.parent && bySess.get(n.a.parent);
+    // Ciclos (no deberian pasar): se corta y el nodo queda de raiz.
+    for (let cur = p, hops = 0; cur && hops < 50; cur = cur.a.parent && bySess.get(cur.a.parent), hops++) {
+      if (cur === n) { p = null; break; }
+    }
+    if (p) { n.parent = p; p.kids.push(n); }
+  }
+  return nodes;
 }
 
 function renderFloor() {
@@ -4725,41 +4775,88 @@ function renderFloor() {
   if (Date.now() - floor.cliAt > 10000) loadFloorSessions();
   const stage = document.getElementById("fl-stage");
   const busy = orderedWorkers().filter(w => (w.agents || []).length);
+  const nodes = agentTree(busy);
   floor.order = [];
+  floor.used = new Set();
   let nAgents = 0, nSubs = 0, nWait = 0;
+  const wires = [];
 
-  const rooms = busy.map(w => {
-    const room = keyed("room:" + w.id, () => {
+  const station = n => {
+    nAgents++;
+    if (n.a.status === "waiting") nWait++;
+    nSubs += (n.a.subagents || []).filter(s => s.running).length;
+    floor.order.push({ worker: n.w.id, session: n.a.session });
+    const st = renderStation(n.w, n.a, n);
+    floor.used.add(st);
+    return st;
+  };
+
+  // kidsOf: la fila de subarboles delegados por estos agentes.
+  const kidsOf = (key, parents) => {
+    const row = keyed(key, () => { const el = document.createElement("div"); el.className = "fl-kids"; return el; });
+    floor.used.add(row);
+    const trees = [];
+    for (const p of parents) for (const k of p.kids) {
+      wires.push({ from: p.a.session, to: k.a.session, status: floorStatus(k.a) });
+      trees.push(childTree(k, p));
+    }
+    placeChildren(row, trees);
+    return row;
+  };
+
+  const childTree = (n, p) => {
+    const tree = keyed("tree:" + n.a.session, () => {
       const el = document.createElement("div");
-      el.className = "fl-room";
-      el.innerHTML = `<h5></h5><div class="fl-desks"></div>`;
+      el.className = "fl-tree";
+      el.innerHTML = `<div class="fl-room fl-child"><h5></h5><div class="fl-desks"></div></div>`;
       return el;
     });
-    room.classList.toggle("fl-here", w.id === state.selected);
-    const subTotal = w.agents.reduce((n, a) => n + (a.subagents || []).filter(s => s.running).length, 0);
-    room.querySelector("h5").innerHTML = `${esc(w.ticket || w.id)}<span>${esc(w.branch || "")}</span>` +
-      `<span>${w.agents.length} agente${w.agents.length > 1 ? "s" : ""}${subTotal ? " · " + subTotal + " sub" : ""}</span>`;
+    floor.used.add(tree);
+    const room = tree.firstElementChild;
+    room.classList.toggle("fl-here", n.w.id === state.selected);
+    room.dataset.session = n.a.session;
+    room.querySelector("h5").innerHTML = `${esc(n.w.ticket || n.w.id)}<span>${esc(n.w.branch || "")}</span>` +
+      `<span class="by">delegado por ${esc(p.a.label || "IA")}${p.w.id !== n.w.id ? " · " + esc(p.w.ticket || p.w.id) : ""}</span>`;
+    placeChildren(room.querySelector(".fl-desks"), [station(n)]);
+    const parts = [room];
+    if (n.kids.length) parts.push(kidsOf("kids:" + n.a.session, [n]));
+    placeChildren(tree, parts);
+    return tree;
+  };
 
-    const stations = w.agents.map(a => {
-      nAgents++;
-      if (a.status === "waiting") nWait++;
-      floor.order.push({ worker: w.id, session: a.session });
-      return renderStation(w, a);
+  const trees = busy.map(w => {
+    const roots = nodes.filter(n => n.w === w && !n.parent);
+    if (!roots.length) return null;
+    const tree = keyed("tree:room:" + w.id, () => {
+      const el = document.createElement("div");
+      el.className = "fl-tree";
+      el.innerHTML = `<div class="fl-room"><h5></h5><div class="fl-desks"></div></div>`;
+      return el;
     });
-    placeChildren(room.querySelector(".fl-desks"), stations);
-    for (const a of w.agents) nSubs += (a.subagents || []).filter(s => s.running).length;
-    return room;
-  });
+    floor.used.add(tree);
+    const room = tree.firstElementChild;
+    room.classList.toggle("fl-here", w.id === state.selected);
+    const subTotal = roots.reduce((n, r) => n + (r.a.subagents || []).filter(s => s.running).length, 0);
+    room.querySelector("h5").innerHTML = `${esc(w.ticket || w.id)}<span>${esc(w.branch || "")}</span>` +
+      `<span>${roots.length} agente${roots.length > 1 ? "s" : ""}${subTotal ? " · " + subTotal + " sub" : ""}</span>`;
+    placeChildren(room.querySelector(".fl-desks"), roots.map(station));
+    const parts = [room];
+    if (roots.some(r => r.kids.length)) parts.push(kidsOf("kids:room:" + w.id, roots));
+    placeChildren(tree, parts);
+    return tree;
+  }).filter(Boolean);
 
-  if (!rooms.length) {
+  if (!trees.length) {
     floor.els.clear();
     stage.innerHTML = `<div class="fl-empty">ningun agente corriendo en este proyecto<br>
       <b style="color:var(--cyan)">Ctrl+S</b> inicia uno &middot; <b style="color:var(--cyan)">Ctrl+A</b> abre otra terminal</div>`;
   } else {
     const empty = stage.querySelector(".fl-empty");
     if (empty) empty.remove();
-    placeChildren(stage, rooms);
+    placeChildren(stage, trees, child => child.id === "fl-wires");
   }
+  floor.wires = wires;
+  requestAnimationFrame(drawFloorWires);
 
   if (!floor.order.find(o => o.session === floor.sel)) floor.sel = floor.order.length ? floor.order[0].session : null;
   for (const o of floor.order) {
@@ -4767,19 +4864,53 @@ function renderFloor() {
     if (el) el.classList.toggle("sel", o.session === floor.sel);
   }
 
+  const nDeleg = nodes.filter(n => n.parent).length;
   document.getElementById("fl-head").innerHTML =
     `<span class="t">AGENTES</span><span class="n"><b>${nAgents}</b> agente${nAgents === 1 ? "" : "s"} &middot; ` +
+    (nDeleg ? `<b>${nDeleg}</b> delegado${nDeleg === 1 ? "" : "s"} &middot; ` : "") +
     `<b>${nSubs}</b> subagente${nSubs === 1 ? "" : "s"} trabajando` +
     (nWait ? ` &middot; <b class="w">${nWait}</b> esperandote` : "") + `</span>`;
   renderFloorTermHead();
 }
 
-function renderStation(w, a) {
+// drawFloorWires une cada agente con los que delego: del pie de su estacion
+// al techo de la mini-sala del delegado. Va en coordenadas del contenido del
+// escenario, asi el scroll no lo descuadra.
+function drawFloorWires() {
+  const stage = document.getElementById("fl-stage");
+  if (!floor.open || !stage) return;
+  let svg = document.getElementById("fl-wires");
+  if (!svg) {
+    svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.id = "fl-wires";
+    stage.prepend(svg);
+  }
+  const box = stage.getBoundingClientRect();
+  const at = (r, fx, fy) => [r.left - box.left + stage.scrollLeft + r.width * fx, r.top - box.top + stage.scrollTop + r.height * fy];
+  let html = "";
+  for (const wire of floor.wires || []) {
+    const from = floor.els.get("st:" + wire.from);
+    const to = floor.els.get("tree:" + wire.to);
+    if (!from || !to || !from.isConnected || !to.isConnected) continue;
+    const [x1, y1] = at(from.getBoundingClientRect(), .5, 1);
+    const [x2, y2] = at(to.firstElementChild.getBoundingClientRect(), .5, 0);
+    const my = (y1 + y2) / 2;
+    const cls = wire.status === "working" ? "working" : wire.status === "waiting" ? "waiting" : "";
+    html += `<path class="${cls}" d="M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}"/>` +
+      `<circle class="${cls}" cx="${x1}" cy="${y1}" r="3"/><circle class="${cls}" cx="${x2}" cy="${y2}" r="3"/>`;
+  }
+  svg.setAttribute("width", stage.scrollWidth);
+  svg.setAttribute("height", stage.scrollHeight);
+  svg.innerHTML = html;
+}
+window.addEventListener("resize", () => { if (floor.open) drawFloorWires(); });
+
+function renderStation(w, a, node) {
   const st = keyed("st:" + a.session, () => {
     const el = document.createElement("div");
     el.className = "fl-st";
     el.innerHTML = `<div class="fl-orbit"><div class="fl-ring"></div></div>${BOT_SVG}
-      <div class="fl-bubble">!</div><div class="fl-zzz"><i>z</i><i>z</i><i>Z</i></div>
+      <div class="fl-role"></div><div class="fl-bubble">!</div><div class="fl-zzz"><i>z</i><i>z</i><i>Z</i></div>
       <div class="fl-info"><div class="fl-name"></div><div class="fl-what"></div>
       <div class="fl-ctx"><div></div></div><div class="fl-subs"></div></div>`;
     el.addEventListener("click", () => openFloorTerm(el.dataset.worker, el.dataset.session));
@@ -4793,7 +4924,13 @@ function renderStation(w, a) {
   const meta = floor.cli[a.session] || {};
   st.style.setProperty("--c", CLI_COLORS[meta.cli] || CLI_COLORS.claude);
   st.querySelector(".fl-name").innerHTML = esc(a.label || "IA") +
-    (meta.profile ? `<span class="tab-prof">${esc(meta.profile)}</span>` : "");
+    (meta.profile ? `<span class="tab-prof">${esc(meta.profile)}</span>` : "") +
+    (a.model ? `<span class="fl-model ${esc(a.model)}">${esc(a.model)}</span>` : "");
+  // Orquestador: el agente raiz que delego trabajo a otros worktrees.
+  const nKids = node ? node.kids.length : 0;
+  const lead = !!node && !node.parent && nKids > 0;
+  st.classList.toggle("lead", lead);
+  st.querySelector(".fl-role").textContent = lead ? `PRINCIPAL · delega a ${nKids}` : "";
   const what = floorWhat(a);
   const whatEl = st.querySelector(".fl-what");
   whatEl.textContent = what;

@@ -153,6 +153,29 @@ type AgentState struct {
 	// Subagents: los que lanzo el agente con la herramienta Agent (ver
 	// subagents.go). Los usa la vista animada del panel.
 	Subagents []Subagent `json:"subagents,omitempty"`
+	// Parent: la sesion del agente que abrio esta conversacion con
+	// start_conversation (vacio si la abrio el usuario). Model: el modelo
+	// que eligio ese agente al delegar. La vista de agentes arma con esto
+	// el arbol de quien delego a quien.
+	Parent string `json:"parent,omitempty"`
+	Model  string `json:"model,omitempty"`
+}
+
+// Opciones de usuario de tmux donde se guarda la delegacion (ver
+// MarkDelegated).
+const (
+	optParent = "vc_parent"
+	optModel  = "vc_model"
+)
+
+// MarkDelegated deja anotado en la sesion quien la abrio y con que modelo.
+func MarkDelegated(sess, parent, model string) {
+	if parent != "" {
+		_ = tmuxx.SetUserOption(sess, optParent, parent)
+	}
+	if model != "" {
+		_ = tmuxx.SetUserOption(sess, optModel, model)
+	}
 }
 
 // liveAgentSession busca en que sesion del worker vive realmente el proceso
@@ -252,6 +275,8 @@ func agentStateForSession(sess string) AgentState {
 	st.IdleSec = idleSeconds(sess, screen)
 	st.Tasks = SessionTasks(sess)
 	st.Subagents = SessionSubagents(sess)
+	opts := tmuxx.UserOptions(sess, optParent, optModel)
+	st.Parent, st.Model = opts[optParent], opts[optModel]
 
 	info := parseScreen(screen)
 	if info.Task != "" {

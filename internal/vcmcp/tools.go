@@ -50,6 +50,8 @@ var toolDefs = []toolDef{
 		map[string]any{
 			"worktree": str("Id del worktree donde abrirla (ver worktrees)."),
 			"prompt":   str("Primer mensaje para la nueva conversacion: tarea completa y autocontenida."),
+			"model": map[string]any{"type": "string", "enum": []string{"opus", "sonnet"},
+				"description": "Modelo del agente delegado (solo aplica si el perfil del worktree es claude). Decidelo por la complejidad de la tarea: opus (por defecto) para lo que pide criterio, como diseño o arquitectura, bugs dificiles, cambios que cruzan back y front o requisitos ambiguos; sonnet para tareas mecanicas y bien acotadas, como seguir un patron que ya existe, renombrar, escribir tests de algo hecho, ajustar estilos, o probar en el navegador o el emulador y reportar. Ante la duda, opus: corregir a un agente que se equivoco cuesta mas que lo que se ahorra."},
 		},
 		[]string{"worktree", "prompt"}, toolStartConversation},
 	{"conversations", "Lista las conversaciones de IA activas en todo el workspace (sesion, worktree, estado, tarea, % de contexto). La sesion sirve para read_conversation y send_to_conversation.",
@@ -362,12 +364,31 @@ func toolStartConversation(s *server, args map[string]any) (string, error) {
 	for i := 2; tmuxx.HasSession(sess); i++ {
 		sess = fmt.Sprintf("%s-%d", base, i)
 	}
+	model := argStr(args, "model")
+	if model == "" {
+		model = "opus"
+	}
+	if model != "opus" && model != "sonnet" {
+		return "", fmt.Errorf("model debe ser opus o sonnet, no %q", model)
+	}
+	// --model solo lo entiende claude; kimi/codex arrancan con el suyo.
+	flags := ""
+	if cmd, _ := config.ResolveProfile(id); isClaudeCmd(cmd) {
+		flags = "--model " + model
+	} else {
+		model = ""
+	}
 	header := fmt.Sprintf("[abierta por %s desde el worktree %s] ", orDash(s.self), s.worker)
-	if err := ws.AgentStart(sess, entry.Root, header+prompt, "", id); err != nil {
+	if err := ws.AgentStart(sess, entry.Root, header+prompt, flags, id); err != nil {
 		return "", err
 	}
+	ws.MarkDelegated(sess, s.self, model)
 	_ = uievents.Push(s.ws, uievents.Event{Kind: "agent", Worker: id, Note: "nueva conversacion de IA: " + sess})
-	return fmt.Sprintf("conversacion %s abierta en el worktree %s (%s). Seguila con read_conversation / send_to_conversation.", sess, id, entry.Root), nil
+	with := ""
+	if model != "" {
+		with = " con " + model
+	}
+	return fmt.Sprintf("conversacion %s abierta%s en el worktree %s (%s). Seguila con read_conversation / send_to_conversation.", sess, with, id, entry.Root), nil
 }
 
 func toolConversations(s *server, _ map[string]any) (string, error) {
@@ -637,4 +658,10 @@ func toolNotify(s *server, args map[string]any) (string, error) {
 	}
 	ws.Notify(title, argStr(args, "message"))
 	return "notificacion enviada", nil
+}
+
+// isClaudeCmd: el comando del perfil lanza claude (y no kimi/codex).
+func isClaudeCmd(cmd string) bool {
+	fields := strings.Fields(cmd)
+	return len(fields) == 0 || filepath.Base(fields[0]) == "claude"
 }
