@@ -5,6 +5,7 @@ package tmuxx
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -135,27 +136,79 @@ func CaptureTarget(target string, lines int) string {
 // (sin scrollback, con colores, filas 1 a 1 contra el pane) y la posicion del
 // cursor: la primera linea de la salida es el cursor y el resto la pantalla.
 func ScreenAndCursor(session string) (lines []string, x, y int, visible bool) {
+	v := ScreenScrolled(session, 0)
+	return v.Lines, v.X, v.Y, v.Visible
+}
+
+// View es una pantalla del pane desplazada Back lineas hacia el historial.
+type View struct {
+	Lines   []string
+	X, Y    int
+	Visible bool // cursor visible (siempre false si Back > 0)
+	Hist    int  // lineas de historial disponibles
+	Alt     bool // pantalla alterna (vim, less...): no hay historial que mostrar
+	Mouse   bool // la app pidio eventos de mouse (Claude Code, vim con mouse=a...)
+	SGR     bool // y los quiere en formato SGR (\e[<b;x;yM)
+	Back    int  // desplazamiento aplicado, recortado a [0, Hist]
+}
+
+// ScreenScrolled es ScreenAndCursor con desplazamiento: back=0 es la pantalla
+// viva; back=N muestra la ventana de la misma altura N lineas mas arriba,
+// sacada del historial de tmux (como la rueda en cualquier terminal).
+func ScreenScrolled(session string, back int) View {
+	var v View
 	if !Exists(session) {
-		return nil, 0, 0, false
+		return v
 	}
-	out, err := Run("display-message", "-p", "-t", session,
-		"#{cursor_x} #{cursor_y} #{cursor_flag}",
-		";", "capture-pane", "-p", "-e", "-t", session)
+	if back <= 0 {
+		out, err := Run("display-message", "-p", "-t", session,
+			"#{cursor_x} #{cursor_y} #{cursor_flag} #{history_size} #{alternate_on} "+mouseFlags,
+			";", "capture-pane", "-p", "-e", "-t", session)
+		if err != nil {
+			return v
+		}
+		head, rest, _ := strings.Cut(out, "\n")
+		var flag, alt int
+		var m [4]int
+		fmt.Sscan(strings.TrimSpace(head), &v.X, &v.Y, &flag, &v.Hist, &alt, &m[0], &m[1], &m[2], &m[3])
+		v.Visible, v.Alt = flag == 1, alt == 1
+		v.Mouse, v.SGR = m[0]+m[1]+m[2] > 0, m[3] == 1
+		v.Lines = trimLastEmpty(strings.Split(rest, "\n"))
+		return v
+	}
+	head, err := Run("display-message", "-p", "-t", session,
+		"#{history_size} #{alternate_on} #{pane_height} "+mouseFlags)
 	if err != nil {
-		return nil, 0, 0, false
+		return v
 	}
-	head, rest, _ := strings.Cut(out, "\n")
-	var flag int
-	fmt.Sscan(strings.TrimSpace(head), &x, &y, &flag)
-	lines = strings.Split(rest, "\n")
-	// capture-pane cierra la ultima fila con un salto de linea, asi que un
-	// pane de 52 filas llega con 53 elementos y el ultimo vacio. Sin quitarlo
-	// la pantalla mide una fila de mas que el visor y al anclarla abajo se
-	// pierde la primera.
+	var alt, height int
+	var m [4]int
+	fmt.Sscan(strings.TrimSpace(head), &v.Hist, &alt, &height, &m[0], &m[1], &m[2], &m[3])
+	v.Alt = alt == 1
+	v.Mouse, v.SGR = m[0]+m[1]+m[2] > 0, m[3] == 1
+	if back > v.Hist {
+		back = v.Hist
+	}
+	v.Back = back
+	// -S/-E cuentan desde la primera fila visible (0); el historial es negativo.
+	out, err := Run("capture-pane", "-p", "-e", "-t", session,
+		"-S", strconv.Itoa(-back), "-E", strconv.Itoa(height-1-back))
+	if err != nil {
+		return v
+	}
+	v.Lines = trimLastEmpty(strings.Split(out, "\n"))
+	return v
+}
+
+const mouseFlags = "#{mouse_any_flag} #{mouse_standard_flag} #{mouse_button_flag} #{mouse_sgr_flag}"
+
+// trimLastEmpty quita el salto final de capture-pane: sin eso un pane de 52
+// filas llega con 53 y al anclar la vista abajo se pierde la primera.
+func trimLastEmpty(lines []string) []string {
 	if n := len(lines); n > 0 && lines[n-1] == "" {
-		lines = lines[:n-1]
+		return lines[:n-1]
 	}
-	return lines, x, y, flag == 1
+	return lines
 }
 
 var sgrPattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)

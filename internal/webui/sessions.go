@@ -194,9 +194,9 @@ func ensureSize(sess string, cols, rows int) {
 	}
 }
 
-// handleSessionScreen devuelve la pantalla visible del pane con colores y la
+// handleSessionScreen devuelve la pantalla del pane con colores y la
 // posicion del cursor. ?cols=&rows= ajusta el tamano del window de tmux al
-// del visor.
+// del visor; ?back=N la desplaza N lineas hacia el historial (rueda).
 func handleSessionScreen(w http.ResponseWriter, r *http.Request) {
 	id, sess := r.PathValue("id"), r.PathValue("sess")
 	if _, err := resolveWorker(id); err != nil {
@@ -210,12 +210,14 @@ func handleSessionScreen(w http.ResponseWriter, r *http.Request) {
 	cols, _ := strconv.Atoi(r.URL.Query().Get("cols"))
 	rows, _ := strconv.Atoi(r.URL.Query().Get("rows"))
 	ensureSize(sess, cols, rows)
-	lines, x, y, visible := tmuxx.ScreenAndCursor(sess)
-	if rows > 4 && len(lines) != rows {
+	back, _ := strconv.Atoi(r.URL.Query().Get("back"))
+	v := tmuxx.ScreenScrolled(sess, back)
+	if rows > 4 && len(v.Lines) != rows {
 		forgetSize(sess)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"lines": lines, "x": x, "y": y, "cursor": visible,
+		"lines": v.Lines, "x": v.X, "y": v.Y, "cursor": v.Visible,
+		"hist": v.Hist, "alt": v.Alt, "back": v.Back, "mouse": v.Mouse, "sgr": v.SGR,
 	})
 }
 
