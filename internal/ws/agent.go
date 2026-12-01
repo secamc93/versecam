@@ -3,6 +3,7 @@ package ws
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -315,9 +316,11 @@ func AgentStart(sess, root, prompt, flags, profileWorker string) error {
 	return AgentStartWith(sess, root, prompt, withBrowserMCP(cmd, flags, profileWorker, root, env), cmd, env)
 }
 
-// withBrowserMCP agrega a claude el MCP de versecam (contexto, otras
+// withBrowserMCP agrega al agente el MCP de versecam (contexto, otras
 // conversaciones, servicios, git, mostrar cosas en la app y el navegador del
-// worker). Solo claude: kimi/codex no leen --mcp-config.
+// worker). claude lo recibe por --mcp-config; codex por overrides -c de su
+// config.toml (sus otros MCP ya vienen de ~/.codex/config.toml). kimi no
+// tiene como recibirlo.
 func withBrowserMCP(cmd, flags, worker, root string, env map[string]string) string {
 	name := cmd
 	if name == "" {
@@ -326,7 +329,13 @@ func withBrowserMCP(cmd, flags, worker, root string, env map[string]string) stri
 	if fields := strings.Fields(name); len(fields) > 0 {
 		name = filepath.Base(fields[0])
 	}
-	if name != "claude" || worker == "" || strings.Contains(flags, "--mcp-config") {
+	if worker == "" {
+		return flags
+	}
+	if name == "codex" {
+		return withCodexMCP(flags, worker)
+	}
+	if name != "claude" || strings.Contains(flags, "--mcp-config") {
 		return flags
 	}
 	// Un worker hereda todos los MCP del principal (ver mcpinherit.go).
@@ -340,6 +349,19 @@ func withBrowserMCP(cmd, flags, worker, root string, env map[string]string) stri
 		return flags
 	}
 	return strings.TrimSpace(flags + " --mcp-config " + shellQuote(path))
+}
+
+// withCodexMCP registra el servidor versecam en codex con -c: los valores se
+// leen como TOML y un string JSON es un string TOML basico valido.
+func withCodexMCP(flags, worker string) string {
+	if strings.Contains(flags, "mcp_servers.versecam") {
+		return flags
+	}
+	toml := func(v any) string { raw, _ := json.Marshal(v); return string(raw) }
+	args := []string{"mcp", config.ActiveWSName, worker, config.WSRoot}
+	return strings.TrimSpace(flags +
+		" -c " + shellQuote("mcp_servers.versecam.command="+toml(browser.CLIPath())) +
+		" -c " + shellQuote("mcp_servers.versecam.args="+toml(args)))
 }
 
 // AgentStartFor es AgentStartWith (CLI y entorno elegidos a mano) con el MCP
