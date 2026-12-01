@@ -58,7 +58,8 @@ func handleBrowserState(w http.ResponseWriter, r *http.Request) {
 	}
 	width, _ := strconv.Atoi(r.URL.Query().Get("w"))
 	height, _ := strconv.Atoi(r.URL.Query().Get("h"))
-	st, err := v.Sync(width, height)
+	zoom, _ := strconv.ParseFloat(r.URL.Query().Get("z"), 64)
+	st, err := v.Sync(width, height, zoom)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, err)
 		return

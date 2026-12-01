@@ -326,6 +326,12 @@
   .br-bar button { height: 26px; min-width: 28px; padding: 0 8px; background: transparent; color: var(--muted); border: 1px solid var(--line2);
     border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; }
   .br-bar button:hover { color: var(--text); border-color: var(--acc); }
+  .br-zoom { display: inline-flex; flex: none; }
+  .br-zoom button { border-radius: 0; min-width: 26px; padding: 0 6px; }
+  .br-zoom button + button { border-left: none; }
+  .br-zoom button:first-child { border-radius: 6px 0 0 6px; }
+  .br-zoom button:last-child { border-radius: 0 6px 6px 0; }
+  #br-zval { min-width: 48px; font-variant-numeric: tabular-nums; }
   #br-url { flex: 1; min-width: 0; height: 26px; padding: 0 10px; background: var(--bg); color: var(--text); font: 12px var(--mono);
     border: 1px solid var(--line2); border-radius: 6px; outline: none; }
   #br-url:focus { border-color: var(--acc); }
@@ -1074,6 +1080,7 @@
     <div class="exp-wts" id="br-wts"></div>
     <div class="br-bar">
       <button id="br-back" title="atras">&larr;</button><button id="br-fwd" title="adelante">&rarr;</button><button id="br-reload" title="recargar">&#8635;</button>
+      <span class="br-zoom"><button id="br-zout" title="alejar (Ctrl -)">&minus;</button><button id="br-zval" title="volver al 100 % (Ctrl 0)">100%</button><button id="br-zin" title="acercar (Ctrl +)">+</button></span>
       <input id="br-url" type="text" placeholder="localhost:3000, una URL o una busqueda" autocomplete="off" spellcheck="false">
       <span class="br-ports" id="br-ports"></span>
       <button id="br-dock" title="Navegador al lado de la terminal o a pantalla completa"></button><button id="br-new" title="pestaña nueva">+</button><button id="br-stop" title="apagar el navegador de este worktree">apagar</button>
@@ -2456,7 +2463,25 @@ function moveExpSel(delta) {
 // por chrome-devtools-mcp: lo que haga se ve aqui en vivo.
 const br = { open: false, seq: 0, worker: null, focus: false, frameBusy: false, stateBusy: false, url: "", imgURL: null, lastState: 0,
   // Acoplado (por defecto): al lado de la terminal del mismo worktree.
-  docked: (() => { try { return localStorage.getItem("vc-br-dock") !== "0"; } catch (e) { return true; } })() };
+  docked: (() => { try { return localStorage.getItem("vc-br-dock") !== "0"; } catch (e) { return true; } })(),
+  // Zoom de la pagina (Ctrl +/-/0 o Ctrl+rueda); se recuerda entre recargas.
+  zoom: (() => { try { return Number(localStorage.getItem("vc-br-zoom")) || 1; } catch (e) { return 1; } })() };
+const BR_ZOOMS = [0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+function setBrZoom(z) {
+  z = Math.min(3, Math.max(0.33, Math.round(z * 100) / 100));
+  br.zoom = z;
+  try { localStorage.setItem("vc-br-zoom", String(z)); } catch (e) { /* sin storage */ }
+  const el = document.getElementById("br-zval");
+  if (el) el.textContent = Math.round(z * 100) + "%";
+  if (br.open) pollBrowserState(true);
+}
+function stepBrZoom(dir) {
+  const i = BR_ZOOMS.findIndex(z => z >= br.zoom - 0.001);
+  const cur = i < 0 ? BR_ZOOMS.length - 1 : i;
+  const exact = Math.abs(BR_ZOOMS[cur] - br.zoom) < 0.001;
+  const next = dir > 0 ? (exact ? cur + 1 : cur) : cur - 1;
+  setBrZoom(BR_ZOOMS[Math.min(BR_ZOOMS.length - 1, Math.max(0, next))]);
+}
 // Panel Android (ver "Android (AN)" mas abajo).
 const ad = { open: false, worker: null, seq: 0, focus: false, frameBusy: false, stateBusy: false, imgURL: null,
   status: "off", down: false, moveAt: 0, pendingMove: null, wanted: new Set() };
@@ -2663,7 +2688,7 @@ async function pollBrowserState(force) {
   br.stateBusy = true;
   const stage = document.getElementById("br-stage");
   try {
-    const st = await brAPI(`state?w=${stage.clientWidth}&h=${stage.clientHeight}`);
+    const st = await brAPI(`state?w=${stage.clientWidth}&h=${stage.clientHeight}&z=${br.zoom}`);
     br.lastState = Date.now();
     renderBrowserChrome(st);
     if (br.seq === 0 && !st.seq) document.getElementById("br-note").textContent = "cargando...";
@@ -2741,6 +2766,11 @@ function brPoint(e) {
   let wheelAcc = { dx: 0, dy: 0, at: null };
   stage.addEventListener("wheel", e => {
     e.preventDefault();
+    if (e.ctrlKey) { // Ctrl+rueda: zoom, como en Chrome
+      const now = Date.now();
+      if (now - (br.zoomWheelAt || 0) > 120) { br.zoomWheelAt = now; stepBrZoom(e.deltaY < 0 ? 1 : -1); }
+      return;
+    }
     wheelAcc.dx += e.deltaX; wheelAcc.dy += e.deltaY;
     if (wheelAcc.at) return;
     const p = brPoint(e);
@@ -2754,6 +2784,10 @@ function brPoint(e) {
   document.getElementById("br-back").onclick = () => brInput("back");
   document.getElementById("br-fwd").onclick = () => brInput("forward");
   document.getElementById("br-reload").onclick = () => brInput("reload");
+  document.getElementById("br-zin").onclick = () => stepBrZoom(1);
+  document.getElementById("br-zout").onclick = () => stepBrZoom(-1);
+  document.getElementById("br-zval").onclick = () => setBrZoom(1);
+  document.getElementById("br-zval").textContent = Math.round(br.zoom * 100) + "%";
   document.getElementById("br-new").onclick = () => brInput("newtab", { url: "about:blank" });
   document.getElementById("br-dock").onclick = () => {
     br.docked = !br.docked;
@@ -2817,6 +2851,9 @@ function browserKey(e) {
   // copiar/cortar/pegar pasan por el del SISTEMA en el servidor (xclip).
   if (e.ctrlKey && !e.altKey) {
     const k = e.key.toLowerCase();
+    if (k === "+" || k === "=") { stepBrZoom(1); return true; }
+    if (k === "-") { stepBrZoom(-1); return true; }
+    if (k === "0") { setBrZoom(1); return true; }
     if (k === "c" || k === "x" || k === "v") {
       const t = k === "c" ? "copy" : k === "x" ? "cut" : "paste";
       brQueue = brQueue.then(() => brAPI(`input?t=${t}`)).then(r => {

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -28,6 +29,8 @@ type Viewer struct {
 	url      string
 	width    int
 	height   int
+	zoom     float64 // zoom de la pagina (1 = 100 %), como Ctrl+/- de Chrome
+	zoomJS   string  // id del script que reaplica el zoom en cada carga
 	lastSeen time.Time
 	lastTabs time.Time
 	// Pagina local (file://) que se esta viendo y su ultima modificacion:
@@ -52,7 +55,7 @@ func Get(ws, worker string) (*Viewer, error) {
 	viewersMu.Lock()
 	v := viewers[key]
 	if v == nil {
-		v = &Viewer{ws: ws, worker: worker, port: port, seen: map[string]bool{}, width: 1280, height: 800}
+		v = &Viewer{ws: ws, worker: worker, port: port, seen: map[string]bool{}, width: 1280, height: 800, zoom: 1}
 		viewers[key] = v
 	}
 	v.port = port
@@ -91,11 +94,14 @@ type State struct {
 	Tabs   []Target `json:"tabs"`
 	Width  int      `json:"width"`
 	Height int      `json:"height"`
+	Zoom   float64  `json:"zoom"`
 }
 
 // Sync refresca las pestañas, sigue las nuevas (la que abrio el agente pasa a
 // ser la activa) y se asegura de tener el screencast corriendo.
-func (v *Viewer) Sync(width, height int) (State, error) {
+//
+// zoom escala la pagina como Ctrl+/- de Chrome (ver applyZoom).
+func (v *Viewer) Sync(width, height int, zoom float64) (State, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.lastSeen = time.Now()
@@ -130,10 +136,19 @@ func (v *Viewer) Sync(width, height int) (State, error) {
 			}
 		}
 	}
+	if zoom < 0.25 || zoom > 5 {
+		zoom = v.zoom
+	}
 	if width >= 200 && height >= 150 && (width != v.width || height != v.height) {
 		v.width, v.height = width, height
 		if v.conn != nil {
 			v.applySize()
+		}
+	}
+	if zoom != v.zoom {
+		v.zoom = zoom
+		if v.conn != nil {
+			v.applyZoom()
 		}
 	}
 	if v.active != "" && (v.conn == nil || v.connTarget() != v.active) {
@@ -174,7 +189,7 @@ func (v *Viewer) reloadIfFileChanged() {
 }
 
 func (v *Viewer) state() State {
-	st := State{Port: v.port, Active: v.active, URL: v.url, Seq: v.seq, Tabs: v.tabs, Width: v.width, Height: v.height}
+	st := State{Port: v.port, Active: v.active, URL: v.url, Seq: v.seq, Tabs: v.tabs, Width: v.width, Height: v.height, Zoom: v.zoom}
 	for _, t := range v.tabs {
 		if t.ID == v.active {
 			st.Title = t.Title
@@ -229,8 +244,45 @@ func (v *Viewer) attach() error {
 	conn.OnEvent = func(method string, params json.RawMessage) { v.onEvent(conn, method, params) }
 	v.conn = conn
 	_, _ = conn.Call("Page.enable", nil, 3*time.Second)
+	v.zoomJS = ""
 	v.applySize()
+	v.applyZoom()
 	return nil
+}
+
+// applyZoom: zoom CSS sobre <html>, reaplicado en cada carga. El cuadro sigue
+// saliendo a la resolucion del panel (nitido) y los clics quedan 1:1; con
+// deviceScaleFactor el screencast headless sale a px CSS y se ve borroso.
+func (v *Viewer) applyZoom() {
+	c := v.conn
+	if v.zoomJS != "" {
+		_ = c.Send("Page.removeScriptToEvaluateOnNewDocument", map[string]any{"identifier": v.zoomJS})
+		v.zoomJS = ""
+	}
+	js := zoomJS(v.zoom)
+	if v.zoom != 1 && v.zoom > 0 {
+		raw, err := c.Call("Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": js}, 2*time.Second)
+		if err == nil {
+			var r struct {
+				Identifier string `json:"identifier"`
+			}
+			_ = json.Unmarshal(raw, &r)
+			v.zoomJS = r.Identifier
+		}
+	}
+	_ = c.Send("Runtime.evaluate", map[string]any{"expression": js})
+}
+
+// zoomJS pone (o quita, con z = 1) una hoja adoptada con html{zoom}: no
+// depende de que <head> exista todavia al empezar a cargar.
+func zoomJS(z float64) string {
+	return fmt.Sprintf(`(() => {
+  const keep = document.adoptedStyleSheets.filter(s => !s.__vcZoom);
+  if (%[1]g === 1) { document.adoptedStyleSheets = keep; return; }
+  const s = new CSSStyleSheet(); s.__vcZoom = true;
+  s.replaceSync("html { zoom: %[1]g !important; }");
+  document.adoptedStyleSheets = [...keep, s];
+})()`, z)
 }
 
 func (v *Viewer) applySize() {
