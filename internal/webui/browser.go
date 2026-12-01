@@ -96,6 +96,15 @@ func handleBrowserInput(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("falta t"))
 		return
 	}
+	if kind == "copy" || kind == "cut" || kind == "paste" {
+		n, err := v.Clipboard(kind)
+		if err != nil {
+			writeError(w, http.StatusConflict, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": kind, "chars": n})
+		return
+	}
 	args := map[string]string{}
 	for key := range q {
 		args[key] = q.Get(key)

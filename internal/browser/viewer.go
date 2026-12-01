@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"versecam/internal/clip"
 )
 
 // Viewer es la vista BR de un worker: sigue una pestaña del navegador por
@@ -352,6 +353,23 @@ func (v *Viewer) Input(kind string, args map[string]string) error {
 		_ = c.Send("Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": x, "y": y})
 		_ = c.Send("Input.dispatchMouseEvent", map[string]any{"type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1})
 		return c.Send("Input.dispatchMouseEvent", map[string]any{"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1})
+	case "down", "up":
+		// Clic partido (presionar / soltar) para poder arrastrar y seleccionar
+		// texto. n = clickCount: 2 selecciona la palabra, 3 la linea.
+		x, y := num("x"), num("y")
+		n := int(num("n"))
+		if n < 1 {
+			n = 1
+		}
+		typ := "mousePressed"
+		if kind == "up" {
+			typ = "mouseReleased"
+		} else {
+			_ = c.Send("Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": x, "y": y})
+		}
+		return c.Send("Input.dispatchMouseEvent", map[string]any{"type": typ, "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": n})
+	case "drag":
+		return c.Send("Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": num("x"), "y": num("y"), "button": "left", "buttons": 1})
 	case "move":
 		return c.Send("Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": num("x"), "y": num("y")})
 	case "wheel":
@@ -359,6 +377,15 @@ func (v *Viewer) Input(kind string, args map[string]string) error {
 			"deltaX": num("dx"), "deltaY": num("dy")})
 	case "text":
 		return c.Send("Input.insertText", map[string]any{"text": args["s"]})
+	case "edit":
+		e, ok := editCmds[args["cmd"]]
+		if !ok {
+			return errors.New("comando de edicion no soportado: " + args["cmd"])
+		}
+		down := map[string]any{"type": "rawKeyDown", "key": e.key, "code": e.code, "windowsVirtualKeyCode": e.vk,
+			"modifiers": 2, "commands": []string{e.cmd}}
+		_ = c.Send("Input.dispatchKeyEvent", down)
+		return c.Send("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": e.key, "code": e.code, "windowsVirtualKeyCode": e.vk, "modifiers": 2})
 	case "key":
 		k, ok := keyDefs[args["key"]]
 		if !ok {
@@ -379,6 +406,75 @@ func (v *Viewer) Input(kind string, args map[string]string) error {
 		return c.Send("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": k.key, "code": k.code, "windowsVirtualKeyCode": k.vk, "modifiers": mods})
 	}
 	return errors.New("accion desconocida: " + kind)
+}
+
+// selectionJS devuelve el texto seleccionado: dentro de un input/textarea
+// (su seleccion no aparece en getSelection) o en la pagina.
+const selectionJS = `(() => {
+  const a = document.activeElement;
+  if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && typeof a.selectionStart === "number")
+    return a.value.slice(a.selectionStart, a.selectionEnd);
+  return String(window.getSelection() || "");
+})()`
+
+// Clipboard hace copiar/cortar/pegar entre la pagina y el portapapeles del
+// SISTEMA: el del Chrome headless esta aislado y Ctrl+C/V nativos no salen
+// de el. Devuelve cuantos caracteres se copiaron o pegaron.
+func (v *Viewer) Clipboard(kind string) (int, error) {
+	v.mu.Lock()
+	c := v.conn
+	v.mu.Unlock()
+	if c == nil {
+		return 0, errors.New("navegador sin conectar")
+	}
+	switch kind {
+	case "copy", "cut":
+		raw, err := c.Call("Runtime.evaluate", map[string]any{"expression": selectionJS, "returnByValue": true}, 3*time.Second)
+		if err != nil {
+			return 0, err
+		}
+		var res struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+		}
+		_ = json.Unmarshal(raw, &res)
+		text := res.Result.Value
+		if text == "" {
+			return 0, nil
+		}
+		if err := clip.Write(text); err != nil {
+			return 0, err
+		}
+		if kind == "cut" {
+			// Borra la seleccion (solo hace algo en campos editables).
+			k := keyDefs["Delete"]
+			_ = c.Send("Input.dispatchKeyEvent", map[string]any{"type": "keyDown", "key": k.key, "code": k.code, "windowsVirtualKeyCode": k.vk})
+			_ = c.Send("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": k.key, "code": k.code, "windowsVirtualKeyCode": k.vk})
+		}
+		return len([]rune(text)), nil
+	case "paste":
+		text, err := clip.Read()
+		if err != nil {
+			return 0, err
+		}
+		if text == "" {
+			return 0, nil
+		}
+		return len([]rune(text)), c.Send("Input.insertText", map[string]any{"text": text})
+	}
+	return 0, errors.New("accion de portapapeles desconocida: " + kind)
+}
+
+// editCmds: Ctrl+A/Z/Y como comandos de edicion nativos de Chrome (un
+// keyDown pelado con Ctrl no los dispara en headless).
+var editCmds = map[string]struct {
+	key, code, cmd string
+	vk             int
+}{
+	"selectAll": {"a", "KeyA", "selectAll", 65},
+	"undo":      {"z", "KeyZ", "undo", 90},
+	"redo":      {"y", "KeyY", "redo", 89},
 }
 
 type keyDef struct {

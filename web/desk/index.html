@@ -2713,12 +2713,30 @@ function brPoint(e) {
 
 (() => {
   const stage = document.getElementById("br-stage");
+  // Presionar / arrastrar / soltar por separado: asi se puede seleccionar
+  // texto en la pagina (y copiarlo con Ctrl+C). e.detail es el numero de
+  // clic: doble selecciona la palabra, triple la linea.
   stage.addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
     e.preventDefault();
     document.getElementById("br-url").blur();
     setBrFocus(true);
     const p = brPoint(e);
-    brInput("click", { x: p.x, y: p.y });
+    const n = Math.min(e.detail || 1, 3);
+    brInput("down", { x: p.x, y: p.y, n });
+    let last = null, timer = null;
+    const flush = () => { timer = null; if (last) { brInput("drag", last); last = null; } };
+    const move = ev => {
+      last = brPoint(ev);
+      if (!timer) timer = setTimeout(flush, 30);
+    };
+    const up = ev => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      if (timer) { clearTimeout(timer); flush(); }
+      const q = brPoint(ev);
+      brInput("up", { x: q.x, y: q.y, n });
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   });
   let wheelAcc = { dx: 0, dy: 0, at: null };
   stage.addEventListener("wheel", e => {
@@ -2795,10 +2813,20 @@ function browserKey(e) {
   if (e.ctrlKey && !e.altKey && ["j", "k"].includes(e.key.toLowerCase())) { setBrFocus(false); return false; }
   e.preventDefault(); e.stopPropagation();
   if (e.key === "Escape" && !e.shiftKey) { setBrFocus(false); return true; }
-  if (e.ctrlKey && e.key.toLowerCase() === "v") {
-    (navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.reject())
-      .then(t => t && brInput("text", { s: t })).catch(() => msg("no se pudo leer el portapapeles"));
-    return true;
+  // Portapapeles: el Chrome headless tiene uno propio y aislado, asi que
+  // copiar/cortar/pegar pasan por el del SISTEMA en el servidor (xclip).
+  if (e.ctrlKey && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === "c" || k === "x" || k === "v") {
+      const t = k === "c" ? "copy" : k === "x" ? "cut" : "paste";
+      brQueue = brQueue.then(() => brAPI(`input?t=${t}`)).then(r => {
+        if (t !== "paste") msg(r.chars ? `copiado: ${r.chars} caracteres` : "no hay texto seleccionado en la pagina");
+        else if (!r.chars) msg("el portapapeles no tiene texto");
+      }).catch(err => msg("portapapeles: " + err.message));
+      return true;
+    }
+    const cmd = { a: "selectAll", z: "undo", y: "redo" }[k];
+    if (cmd) { brInput("edit", { cmd }); return true; }
   }
   if (BR_KEYS.includes(e.key)) { brInput("key", { key: e.key, shift: e.shiftKey ? "1" : "0" }); return true; }
   if (e.key.length === 1 && !e.ctrlKey && !e.altKey) { brInput("text", { s: e.key }); return true; }
