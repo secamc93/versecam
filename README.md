@@ -105,10 +105,12 @@ codigo ni en el config del repo.
 Sin descargar nada ni tener git en Windows: abrir PowerShell y pegar
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/secamc93/versecam/main/windows/install.ps1))) -Role pm
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/secamc93/versecam/v1.0.0/windows/install.ps1))) -Role pm
 ```
 
-(sin `-Role pm` para un developer). O desde un checkout del repo:
+(sin `-Role pm` para un developer). Instala la version fija `v1.0.0`, no lo
+ultimo de `main`: ver [SECURITY.md](SECURITY.md) para que instala, a que se
+conecta y como verificarlo. O desde un checkout del repo:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\install.ps1            # developer

@@ -33,3 +33,21 @@ desktop-install: desktop
 	printf '[Desktop Entry]\nType=Application\nName=Versecam\nComment=Panel de agentes de terminal (claude, codex, kimi, muse...) sobre tmux\nExec=%s/.local/bin/versecam-desktop\nIcon=versecam\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=versecam-desktop\n' "$(HOME)" > $(HOME)/.local/share/applications/versecam.desktop
 	-update-desktop-database $(HOME)/.local/share/applications 2>/dev/null
 	@echo "instalado: ~/.local/bin/versecam-desktop + lanzador de aplicaciones"
+
+# make release V=v1.0.1: fija la version que instalan los instaladores
+# (windows/install.ps1 y windows/setup-wsl.sh) y la de los comandos del
+# README y SECURITY.md, hace commit y crea la etiqueta. No hace push: revisa
+# y luego `git push origin main V`. Ver SECURITY.md.
+.PHONY: release
+release:
+	@echo "$(V)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "uso: make release V=v1.2.3"; exit 1; }
+	@git diff --quiet && git diff --cached --quiet || { echo "hay cambios sin commit"; exit 1; }
+	@! git rev-parse -q --verify "refs/tags/$(V)" >/dev/null || { echo "la etiqueta $(V) ya existe"; exit 1; }
+	sed -i -E 's/^VERSION="v[0-9.]+"/VERSION="$(V)"/' windows/setup-wsl.sh
+	sed -i -E 's/(\[string\]\$$Version = )"v[0-9.]+"/\1"$(V)"/; s#(versecam/)v[0-9.]+(/windows)#\1$(V)\2#g; s/(-Version )v[0-9.]+( )/\1$(V)\2/' windows/install.ps1
+	sed -i -E 's#(versecam/)(main|v[0-9.]+)(/windows/)#\1$(V)\3#g' README.md SECURITY.md
+	go build ./... && bash -n windows/setup-wsl.sh
+	git add windows/install.ps1 windows/setup-wsl.sh README.md SECURITY.md
+	git commit -q -m "release $(V)"
+	git tag -a "$(V)" -m "versecam $(V)"
+	@echo "listo: revisa y publica con  git push origin main $(V)"

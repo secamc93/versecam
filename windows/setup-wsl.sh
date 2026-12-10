@@ -21,7 +21,11 @@ set -euo pipefail
 main() {
 
 REPO="https://github.com/secamc93/versecam.git"
-BRANCH="main"
+# VERSION: la version etiquetada que instala este script (ver SECURITY.md).
+# Se instala siempre una version fija, no lo ultimo de main: quien instala
+# recibe exactamente lo que se reviso. make release la sube.
+VERSION="v1.0.0"
+REF="$VERSION"
 SRC=""
 DEST="$HOME/versecam"
 DESKTOP=1
@@ -31,11 +35,11 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--src) SRC="$2"; shift 2 ;;
 	--repo) REPO="$2"; shift 2 ;;
-	--branch) BRANCH="$2"; shift 2 ;;
+	--version | --ref | --branch) REF="$2"; shift 2 ;; # una etiqueta o una rama
 	--dest) DEST="$2"; shift 2 ;;
 	--no-desktop) DESKTOP=0; shift ;;
 	--role) ROLE="$2"; shift 2 ;;
-	-h | --help) echo "uso: setup-wsl.sh [--role pm] [--src DIR] [--branch main] [--no-desktop]"; exit 0 ;;
+	-h | --help) echo "uso: setup-wsl.sh [--role pm] [--version $VERSION] [--src DIR] [--no-desktop]"; exit 0 ;;
 	*) echo "argumento desconocido: $1" >&2; exit 2 ;;
 	esac
 done
@@ -99,17 +103,18 @@ fi
 # Un repo en /mnt/c pertenece a otro uid: sin safe.directory git se niega.
 g() { git -c safe.directory='*' "$@"; }
 
-say "Codigo en $DEST"
+say "Codigo en $DEST ($REF)"
 if [ -n "$SRC" ] && [ -d "$SRC/.git" ]; then
-	# Clonar del checkout de Windows (y no copiar) trae los archivos con LF
-	# aunque Windows los tenga con CRLF, y deja git pull para actualizar.
-	if [ -d "$DEST/.git" ]; then
-		g -C "$DEST" fetch "$SRC" "$BRANCH"
-		g -C "$DEST" merge --ff-only FETCH_HEAD
-	else
-		g clone --branch "$BRANCH" "$SRC" "$DEST"
+	# Checkout local (el repo descargado en Windows): se instala el commit
+	# que tiene ese checkout. Clonar (y no copiar) trae los archivos con LF
+	# aunque Windows los tenga con CRLF.
+	sha=$(g -C "$SRC" rev-parse HEAD)
+	if [ ! -d "$DEST/.git" ]; then
+		g clone -q "$SRC" "$DEST"
 		g -C "$DEST" remote set-url origin "$REPO"
 	fi
+	g -C "$DEST" fetch -q --tags "$SRC" '+refs/heads/*:refs/remotes/local/*'
+	g -C "$DEST" checkout -q "$sha"
 elif [ -n "$SRC" ]; then
 	# Copia suelta (zip descargado): copiar y quitar los CR de Windows.
 	mkdir -p "$DEST"
@@ -118,11 +123,20 @@ elif [ -n "$SRC" ]; then
 		-o -name '*.mod' -o -name '*.sum' -o -name '*.js' -o -name '*.html' \
 		-o -name '*.css' -o -name '*.json' -o -name '*.md' \) \
 		-exec sed -i 's/\r$//' {} +
-elif [ -d "$DEST/.git" ]; then
-	g -C "$DEST" pull --ff-only origin "$BRANCH"
 else
-	g clone --branch "$BRANCH" "$REPO" "$DEST"
+	[ -d "$DEST/.git" ] || g clone -q "$REPO" "$DEST"
+	g -C "$DEST" fetch -q --tags --force origin
+	if g -C "$DEST" show-ref -q --verify "refs/tags/$REF"; then
+		# Etiqueta: queda en ese commit exacto (detached), sin seguir a main.
+		g -C "$DEST" checkout -q "refs/tags/$REF"
+	elif g -C "$DEST" show-ref -q --verify "refs/remotes/origin/$REF"; then
+		g -C "$DEST" checkout -q -B "$REF" "origin/$REF"
+	else
+		echo "no existe la version ni la rama $REF en $REPO" >&2
+		exit 1
+	fi
 fi
+echo "commit instalado: $(g -C "$DEST" rev-parse --short HEAD) ($(g -C "$DEST" describe --tags --always 2>/dev/null))"
 
 # --- Go ---------------------------------------------------------------------
 need_go=$(sed -n 's/^go \([0-9.]*\).*/\1/p' "$DEST/go.mod" | head -1)

@@ -8,7 +8,7 @@
 #   3. crea accesos directos "Versecam" en el menu Inicio y el escritorio.
 #
 # Uso, sin descargar nada (PowerShell):
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/secamc93/versecam/main/windows/install.ps1))) -Role pm
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/secamc93/versecam/v1.0.0/windows/install.ps1))) -Role pm
 # o desde un checkout del repo:
 #   powershell -ExecutionPolicy Bypass -File windows\install.ps1
 # Opciones:
@@ -18,13 +18,17 @@
 #   -Role pm               perfil de pruebas (PM/QA): revisa y prueba con su
 #                          IA, sin modificar codigo ni levantar entornos
 #                          locales (ver internal/config/role.go)
-#   -Branch main           rama a instalar
+#   -Version v1.0.0        version (etiqueta) a instalar; por defecto la de
+#                          este script. Una rama (main) instala lo ultimo,
+#                          sin revisar: solo para quien desarrolla.
 #   -NoShortcuts           no crear accesos directos
 
 [CmdletBinding()]
 param(
     [string]$Distro = "Ubuntu",
-    [string]$Branch = "main",
+    # Version fija que instala este script (ver SECURITY.md); make release la sube.
+    [Alias("Branch")]
+    [string]$Version = "v1.0.0",
     [string]$Repo = "https://github.com/secamc93/versecam.git",
     [ValidateSet("", "dev", "pm")]
     [string]$Role = "",
@@ -33,7 +37,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$RawBase = "https://raw.githubusercontent.com/secamc93/versecam/$Branch"
+$RawBase = "https://raw.githubusercontent.com/secamc93/versecam/$Version"
 
 function Say($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
 function Fail($msg) { Write-Host "`n!! $msg" -ForegroundColor Red; exit 1 }
@@ -56,6 +60,7 @@ function Test-Admin {
 }
 
 # --- 1. WSL2 y la distro -----------------------------------------------------
+Say "versecam $Version"
 Say "Revisando WSL"
 if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
     Fail "Este Windows no tiene WSL. Necesitas Windows 10 2004+ o Windows 11."
@@ -96,7 +101,7 @@ if ($line -and $line.Trim().EndsWith("1")) {
 # Corrido desde internet (irm | scriptblock) no hay carpeta propia: el
 # codigo sale de GitHub y el icono tambien.
 $repoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { "" }
-$setupArgs = "--branch '$Branch' --repo '$Repo'"
+$setupArgs = "--version '$Version' --repo '$Repo'"
 if ($Web) { $setupArgs += " --no-desktop" }
 if ($Role) { $setupArgs += " --role '$Role'" }
 
