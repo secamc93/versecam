@@ -158,6 +158,10 @@ func (s *server) callTool(msg rpcMsg) {
 		s.fail(msg.ID, -32602, err.Error())
 		return
 	}
+	if hiddenForRole(p.Name) {
+		s.reply(msg.ID, toolResult(p.Name+" no esta disponible con el rol "+config.Role(), true))
+		return
+	}
 	if handler, ok := imageHandlers[p.Name]; ok {
 		args := map[string]any{}
 		_ = json.Unmarshal(p.Arguments, &args)

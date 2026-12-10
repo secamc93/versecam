@@ -97,6 +97,9 @@ func init() {
 func ownTools() []any {
 	out := make([]any, 0, len(toolDefs))
 	for _, t := range toolDefs {
+		if hiddenForRole(t.name) {
+			continue
+		}
 		props := t.props
 		if props == nil {
 			props = map[string]any{}
@@ -109,6 +112,15 @@ func ownTools() []any {
 	}
 	return out
 }
+
+// pmHidden: herramientas que el rol pm no ofrece a su IA (ver
+// config/role.go): no levanta entornos locales ni revisa diffs. git_changes
+// se queda: dice que trae la rama, que es lo que hay que probar.
+var pmHidden = map[string]bool{
+	"git_diff": true, "services": true, "service_action": true, "service_logs": true,
+}
+
+func hiddenForRole(name string) bool { return config.IsPM() && pmHidden[name] }
 
 // --- helpers ---------------------------------------------------------------
 
@@ -280,7 +292,9 @@ func toolContext(s *server, _ map[string]any) (string, error) {
 		state = "abierto"
 	}
 	fmt.Fprintf(&b, "navegador del worktree: %s, el usuario lo ve en la seccion BR\n", state)
-	if inst, ok := android.Load(s.ws, id); ok {
+	if phone, ok := android.AttachedPhone(s.ws, id); ok {
+		fmt.Fprintf(&b, "Android del worktree: telefono fisico %s (%s), el usuario lo ve en el panel Android (android_disconnect para volver al emulador)\n", phone.Phone, phone.AVD)
+	} else if inst, ok := android.Load(s.ws, id); ok {
 		fmt.Fprintf(&b, "emulador Android del worktree: encendido (%s, %s), el usuario lo ve en el panel Android\n", inst.AVD, inst.Serial())
 	} else {
 		b.WriteString("emulador Android del worktree: apagado (se enciende solo al usar una herramienta android_*)\n")

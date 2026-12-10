@@ -313,7 +313,7 @@ func agentStateForSession(sess string) AgentState {
 // AgentStart lanza el agente con el perfil efectivo del worker.
 func AgentStart(sess, root, prompt, flags, profileWorker string) error {
 	cmd, env := config.ResolveProfile(profileWorker)
-	return AgentStartWith(sess, root, prompt, withBrowserMCP(cmd, flags, profileWorker, root, env), cmd, env)
+	return AgentStartWith(sess, root, prompt, withRole(cmd, withBrowserMCP(cmd, flags, profileWorker, root, env)), cmd, env)
 }
 
 // withBrowserMCP agrega al agente el MCP de versecam (contexto, otras
@@ -367,7 +367,7 @@ func withCodexMCP(flags, worker string) string {
 // AgentStartFor es AgentStartWith (CLI y entorno elegidos a mano) con el MCP
 // del navegador del worker.
 func AgentStartFor(sess, root, prompt, flags, cmd string, env map[string]string, worker string) error {
-	return AgentStartWith(sess, root, prompt, withBrowserMCP(cmd, flags, worker, root, env), cmd, env)
+	return AgentStartWith(sess, root, prompt, withRole(cmd, withBrowserMCP(cmd, flags, worker, root, env)), cmd, env)
 }
 
 // AgentStartWith lanza el agente con un CLI y entorno explicitos (perfil

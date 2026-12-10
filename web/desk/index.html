@@ -350,6 +350,7 @@
     background: var(--bg); color: var(--muted); font-size: 12.5px; line-height: 1.8; }
   #br-note:empty { display: none; }
   .br-agent { font-size: 11px; color: var(--dim); white-space: nowrap; }
+  body.role-pm [data-act="gh"], body.role-pm [data-act="sv"], body.role-pm #services { display: none !important; }
   #explorer.open, #jira.open, #github.open, #svcpanel.open, #launcher.open, #assoc.open, #newwt.open, #sendai.open { display: flex; }
   #launcher, #assoc, #newwt, #sendai { z-index: 60; }
   /* Enviar archivo/carpeta a una conversacion (s en el explorador) */
@@ -3900,6 +3901,7 @@ function leaveProd() {
 }
 
 function toggleServices() {
+  if (ROLE === "pm" && !svcp.open) return;
   if (svcp.open) leaveProd(); // cerrar el panel suelta produccion
   svcp.open = !svcp.open;
   document.getElementById("svcpanel").classList.toggle("open", svcp.open);
@@ -4335,6 +4337,7 @@ function servicesKey(e) {
 const github = { open: false, follow: 0 };
 
 function toggleGithub() {
+  if (ROLE === "pm" && !github.open) return;
   github.open = !github.open;
   document.getElementById("github").classList.toggle("open", github.open);
   if (github.open) loadGithub(false);
@@ -5225,7 +5228,16 @@ function tickClock() {
 // boot: sin proyecto abierto (app lanzada desde el buscador de aplicaciones)
 // la primera pantalla es el selector, y nada del panel se consulta hasta que
 // haya uno elegido.
+// Rol de la maquina (config.json "role"): con pm el panel no ofrece GitHub
+// ni los servicios locales. Ver internal/config/role.go.
+let ROLE = "dev";
+async function loadRole() {
+  try { ROLE = (await api("/api/role")).role || "dev"; } catch (e) { /* servidor viejo: dev */ }
+  document.body.classList.toggle("role-pm", ROLE === "pm");
+}
+
 async function boot() {
+  await loadRole();
   let active = null;
   try { active = (await api("/api/projects")).active; } catch (e) { msg(e.message); }
   if (!active) {

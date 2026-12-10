@@ -47,6 +47,7 @@ type AgentProfile struct {
 }
 
 type globalConfig struct {
+	Role       string         `json:"role,omitempty"` // "" o "dev": completo; "pm": ver role.go
 	Profiles   []AgentProfile `json:"profiles,omitempty"`
 	Workspaces []Workspace    `json:"workspaces"`
 }
@@ -95,6 +96,7 @@ func loadGlobalConfig() *globalConfig {
 		return nil
 	}
 	AgentProfiles = parsed.Profiles
+	setRole(parsed.Role)
 	return &parsed
 }
 

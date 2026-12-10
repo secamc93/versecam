@@ -55,6 +55,7 @@ func Mux(static fs.FS) *http.ServeMux {
 	mux.HandleFunc("POST /api/workers/{id}/agent/stop", handleAgentStop)
 
 	mux.HandleFunc("GET /api/profiles", handleProfiles)
+	mux.HandleFunc("GET /api/role", handleRole)
 	mux.HandleFunc("GET /api/worktrees/create", handleWorktreeCreate)
 	mux.HandleFunc("GET /api/worktrees/repos", handleWorktreeRepos)
 	mux.HandleFunc("GET /api/workers/{id}/tickets/add", handleWorkerTicketAdd)
@@ -199,6 +200,9 @@ func handleWorkerTicketAdd(w http.ResponseWriter, r *http.Request) {
 // handleWorkerGithub: el estado git/GitHub del worker para el panel Ctrl+G:
 // repos con rama y estado, PRs con checks (gh) y commits recientes.
 func handleWorkerGithub(w http.ResponseWriter, r *http.Request) {
+	if denyPM(w, "GitHub") {
+		return
+	}
 	id := r.PathValue("id")
 	if _, err := resolveWorker(id); err != nil {
 		writeError(w, http.StatusNotFound, err)
@@ -339,6 +343,22 @@ func profileByName(name string) (cmd string, env map[string]string, ok bool) {
 }
 
 // handleProfiles lista los perfiles disponibles para el selector de la app.
+// handleRole: el rol de la maquina, para que el panel oculte lo que no aplica
+// (ver config/role.go).
+func handleRole(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"role": config.Role()})
+}
+
+// denyPM corta una ruta que el rol pm no usa (el panel ya no la ofrece; esto
+// cubre una URL o un atajo que se cuele).
+func denyPM(w http.ResponseWriter, what string) bool {
+	if !config.IsPM() {
+		return false
+	}
+	writeError(w, http.StatusForbidden, errors.New(what+" no esta disponible con el rol pm"))
+	return true
+}
+
 func handleProfiles(w http.ResponseWriter, r *http.Request) {
 	type profileInfo struct {
 		Name string `json:"name"`
@@ -483,6 +503,9 @@ func handleServiceLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleServiceAction(w http.ResponseWriter, r *http.Request) {
+	if denyPM(w, "los servicios locales") {
+		return
+	}
 	id, svc, action := r.PathValue("id"), r.PathValue("svc"), r.PathValue("action")
 	entry, err := resolveWorker(id)
 	if err != nil {
