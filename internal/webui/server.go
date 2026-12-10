@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
@@ -56,6 +57,7 @@ func Mux(static fs.FS) *http.ServeMux {
 
 	mux.HandleFunc("GET /api/profiles", handleProfiles)
 	mux.HandleFunc("GET /api/role", handleRole)
+	mux.HandleFunc("GET /api/role/set", handleRoleSet)
 	mux.HandleFunc("GET /api/worktrees/create", handleWorktreeCreate)
 	mux.HandleFunc("GET /api/worktrees/repos", handleWorktreeRepos)
 	mux.HandleFunc("GET /api/workers/{id}/tickets/add", handleWorkerTicketAdd)
@@ -345,7 +347,27 @@ func profileByName(name string) (cmd string, env map[string]string, ok bool) {
 // handleProfiles lista los perfiles disponibles para el selector de la app.
 // handleRole: el rol de la maquina, para que el panel oculte lo que no aplica
 // (ver config/role.go).
+// chosen=false: nadie lo ha elegido todavia y el panel pregunta al abrir.
 func handleRole(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"role": config.Role(), "chosen": config.RoleChosen()})
+}
+
+// handleRoleSet guarda el rol elegido en config.json (GET con query, como el
+// resto del panel: el webview pierde los cuerpos de POST).
+func handleRoleSet(w http.ResponseWriter, r *http.Request) {
+	role := r.URL.Query().Get("role")
+	if role != config.RoleDev && role != config.RolePM {
+		writeError(w, http.StatusBadRequest, errors.New("rol desconocido: "+role))
+		return
+	}
+	if os.Getenv("VERSECAM_ROLE") != "" {
+		writeError(w, http.StatusConflict, errors.New("VERSECAM_ROLE fija el rol en esta sesion; quitala para cambiarlo"))
+		return
+	}
+	if err := config.SaveRole(role); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"role": config.Role()})
 }
 

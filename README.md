@@ -130,7 +130,11 @@ una terminal de Ubuntu sirve tambien `bash windows/setup-wsl.sh [--role pm]`.
 
 ## Roles
 
-`"role"` en `~/.config/versecam/config.json` dice quien usa este panel:
+`"role"` en `~/.config/versecam/config.json` dice quien usa este panel. La
+primera vez que se abre la app sin ese campo, pregunta "¿para que vas a usar
+versecam?" y lo guarda; despues se cambia con la etiqueta DEV/PM del header
+o con "← rol" (`r`) en el selector de proyecto. El instalador con
+`-Role pm` / `--role pm` lo deja escrito y la pregunta no sale.
 
 | Rol | Para quien | Que cambia |
 |---|---|---|

@@ -19,7 +19,11 @@ package config
 // VERSECAM_ROLE pisa el config (probar el rol pm sin tocar config.json).
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -72,3 +76,60 @@ func Role() string {
 
 // IsPM: el panel lo usa alguien que prueba, no que desarrolla.
 func IsPM() bool { return Role() == RolePM }
+
+// RoleChosen: el rol ya se eligio (esta en config.json o en VERSECAM_ROLE).
+// Si no, la app pregunta al abrir para que se va a usar.
+func RoleChosen() bool {
+	if os.Getenv("VERSECAM_ROLE") != "" {
+		return true
+	}
+	raw, err := os.ReadFile(configPath())
+	if err != nil {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return false
+	}
+	_, ok := fields["role"]
+	return ok
+}
+
+// SaveRole guarda el rol en config.json sin tocar el resto del archivo (los
+// campos que esta version no conoce tambien se conservan).
+func SaveRole(r string) error {
+	r = normRole(r)
+	path := configPath()
+	if path == "" {
+		return errors.New("sin carpeta personal para config.json")
+	}
+	fields := map[string]json.RawMessage{}
+	raw, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return fmt.Errorf("config.json ilegible, no lo toco: %w", err)
+		}
+	case errors.Is(err, os.ErrNotExist):
+		fields["workspaces"] = json.RawMessage("[]")
+	default:
+		return err
+	}
+	fields["role"], _ = json.Marshal(r)
+	out, err := json.MarshalIndent(fields, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(out, '\n'), 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	setRole(r)
+	return nil
+}

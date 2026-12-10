@@ -408,6 +408,10 @@
     align-items: center; justify-content: center;
   }
   #projects.open { display: flex; }
+  #rolepick { position: fixed; inset: 0; display: none;
+    background: radial-gradient(ellipse at 50% -10%, #26272e 0%, var(--bg) 62%);
+    align-items: center; justify-content: center; }
+  #rolepick.open { display: flex; }
   .pj-box { width: 660px; max-width: 92vw; max-height: 88vh; display: flex; flex-direction: column; }
   .pj-hero { display: flex; align-items: center; gap: 18px; padding: 0 4px 20px; }
   .pj-hero .mark { width: 78px; height: 78px; flex: none; }
@@ -436,6 +440,19 @@
   .pj-row .when { font-size: 10px; color: var(--muted); }
   .pj-foot { padding: 10px 6px 0; font-size: 10px; color: var(--muted); letter-spacing: .5px; }
   .pj-foot b { color: var(--cyan); }
+  .pj-back { margin-top: 10px; cursor: pointer; display: inline-block; padding: 4px 8px;
+    border: 1px solid var(--line); border-radius: 8px; }
+  .pj-back:hover { border-color: rgba(127,178,255,.45); color: #eef0f3; }
+  /* ---- Rol (la primera vez y al hacer clic en la etiqueta del header) ---- */
+  #rolepick { z-index: 90; }
+  .rl-row { padding: 14px 14px; align-items: flex-start; }
+  .rl-row .ic { font-size: 20px; line-height: 1; width: 28px; text-align: center; }
+  .rl-row .tx { flex: 1; }
+  .rl-row .ds { color: var(--muted); font-size: 11px; margin-top: 4px; line-height: 1.45; }
+  .role-badge { font-size: 9.5px; letter-spacing: 1.5px; font-weight: 700; padding: 2px 8px;
+    border-radius: 999px; border: 1px solid var(--line); color: var(--muted); cursor: pointer; margin-left: 10px; }
+  .role-badge:hover { border-color: rgba(127,178,255,.45); color: #eef0f3; }
+  .role-badge.pm { color: var(--magenta); border-color: currentColor; }
   .pj-crumb { padding: 8px 10px; font-size: 11px; color: var(--cyan); word-break: break-all; }
 
   .sv-body { flex: 1; display: grid; grid-template-columns: 320px 1fr; min-height: 0; }
@@ -916,6 +933,7 @@
     <span class="crumb">
       <span class="project" id="project" title="Ctrl+P: cambiar de proyecto"></span><span class="sl" id="branch-sl">/</span><span class="branch" id="branch"></span>
     </span>
+    <span class="role-badge" id="role-badge" title="Tu rol en versecam · clic para cambiarlo"></span>
     <span class="spacer"></span>
     <button class="side-toggle" id="side-toggle" title="Ocultar/mostrar worktrees (Ctrl+Shift+B)">&#9664;</button>
     <span class="voice off" id="voice" title="Ctrl+Shift+L: voz en vivo"><span class="vd"></span><span id="voice-t">voz apagada</span><kbd>⌃⇧L</kbd></span>
@@ -959,6 +977,20 @@
     <span class="keys"><span><b>⌃P</b>proyecto</span><span><b>⌃J/K</b>worker</span><span><b>⌃H/L</b>pestañas</span><span><b>⌃⇧D</b>dividir</span><span><b>⌃⇧A</b>agentes</span><span><b>⌃A</b>terminal</span><span><b>⌃S</b>servicios</span><span><b>⌃D</b>archivos</span><span><b>⌃G</b>github</span><span><b>⌃⇧O</b>navegador</span><span><b>⌃⇧B</b>panel</span><span><b>⌃⇧F</b>buscar</span><span><b>⌃⇧N</b>worktree</span><span><b>⌃V</b>pegar</span><span><b>⌃⇧C</b>copiar</span><span><b>⌃⇧V</b>leer</span><span><b>⌃⇧L</b>voz</span></span>
     <span class="rest">lo demás va a la terminal</span>
   </footer>
+</div>
+
+<div id="rolepick">
+  <div class="pj-box">
+    <div class="pj-hero">
+      <svg class="mark"><use href="#vc-logo"/></svg>
+      <div>
+        <div class="t">VERSE<span>CAM</span></div>
+        <div class="s">¿para qué vas a usar versecam?</div>
+      </div>
+    </div>
+    <div class="pj-list" id="rl-list"></div>
+    <div class="pj-foot" id="rl-foot"><b>↑↓</b> elegir · <b>enter</b> confirmar · se puede cambiar luego con la etiqueta de arriba</div>
+  </div>
 </div>
 
 <div id="projects">
@@ -3792,6 +3824,13 @@ function renderProject() {
       (proj.locked ? "" : " · <b>esc</b> volver")
     : `<b>j/k</b> elegir · <b>enter</b> abrir` + (proj.locked ? "" : " · <b>esc</b> cerrar") +
       ` · se guardan los 5 ultimos`;
+  // Volver a la eleccion de rol: el selector tapa la etiqueta del header, y
+  // justo despues de elegir el rol (primera vez) es cuando uno se arrepiente.
+  const back = document.createElement("div");
+  back.className = "pj-back";
+  back.innerHTML = `← rol: <b>${ROLE === "pm" ? "PM / QA" : "Desarrollar"}</b> · cambiar <kbd>r</kbd>`;
+  back.addEventListener("click", () => pickRole(false));
+  document.getElementById("pj-foot").appendChild(back);
 }
 
 // openProjects(locked): con locked no hay panel detras que mirar (la app
@@ -3856,6 +3895,7 @@ function projectKey(e) {
     case "h": case "Backspace": if (proj.browse && proj.browse.parent) browseInto(proj.browse.parent); break;
     case "o": if (item && (item.kind === "dir" || item.kind === "here")) openProject({ kind: "dir", root: item.root }); break;
     case "Enter": case "l": activateProject(); break;
+    case "r": if (!proj.browse) pickRole(false); break;
   }
 }
 
@@ -5231,10 +5271,87 @@ function tickClock() {
 // Rol de la maquina (config.json "role"): con pm el panel no ofrece GitHub
 // ni los servicios locales. Ver internal/config/role.go.
 let ROLE = "dev";
-async function loadRole() {
-  try { ROLE = (await api("/api/role")).role || "dev"; } catch (e) { /* servidor viejo: dev */ }
+const ROLES = [
+  { id: "dev", icon: "⌨", name: "Desarrollar",
+    desc: "Escribes código con tus agentes: worktrees, servicios locales, GitHub, PRs y despliegues. Todo el panel." },
+  { id: "pm", icon: "✓", name: "Revisar y probar (PM / QA)",
+    desc: "Pruebas funcionalidades en los entornos desplegados con tu IA: worktrees, varias conversaciones, navegadores y Android. Sin modificar código ni levantar entornos locales." },
+];
+
+function applyRole() {
   document.body.classList.toggle("role-pm", ROLE === "pm");
+  const badge = document.getElementById("role-badge");
+  badge.textContent = ROLE === "pm" ? "PM" : "DEV";
+  badge.classList.toggle("pm", ROLE === "pm");
 }
+
+async function loadRole() {
+  let chosen = true;
+  try {
+    const data = await api("/api/role");
+    ROLE = data.role || "dev";
+    chosen = data.chosen !== false;
+  } catch (e) { /* servidor viejo: dev */ }
+  applyRole();
+  if (!chosen) await pickRole(true);
+}
+
+// pickRole muestra la eleccion de rol. first: la primera vez (no se puede
+// cerrar sin elegir). Cambiar de rol recarga el panel.
+const rolep = { open: false, sel: 0, first: false, done: null };
+function pickRole(first) {
+  rolep.open = true;
+  rolep.first = !!first;
+  rolep.sel = Math.max(0, ROLES.findIndex(x => x.id === ROLE));
+  renderRolePick();
+  document.getElementById("rolepick").classList.add("open");
+  return new Promise(resolve => { rolep.done = resolve; });
+}
+
+function renderRolePick() {
+  const list = document.getElementById("rl-list");
+  list.innerHTML = ROLES.map((x, i) => `
+    <div class="pj-row rl-row ${i === rolep.sel ? "sel" : ""}" data-i="${i}">
+      <span class="ic">${x.icon}</span>
+      <div class="tx"><div class="nm">${esc(x.name)}</div><div class="ds">${esc(x.desc)}</div></div>
+      ${!rolep.first && x.id === ROLE ? `<span class="tag">actual</span>` : ""}
+    </div>`).join("");
+  list.querySelectorAll(".rl-row").forEach(row => {
+    row.addEventListener("click", () => { rolep.sel = Number(row.dataset.i); chooseRole(); });
+  });
+}
+
+function closeRolePick() {
+  rolep.open = false;
+  document.getElementById("rolepick").classList.remove("open");
+  if (rolep.done) { rolep.done(); rolep.done = null; }
+}
+
+async function chooseRole() {
+  const want = ROLES[rolep.sel].id;
+  const changed = want !== ROLE;
+  if (changed || rolep.first) {
+    try { await api("/api/role/set?role=" + encodeURIComponent(want)); }
+    catch (e) { msg(e.message); return; }
+  }
+  if (changed && !rolep.first) { location.reload(); return; }
+  ROLE = want;
+  applyRole();
+  closeRolePick();
+}
+
+// Mientras se elige el rol, el teclado es solo de esta pantalla.
+document.addEventListener("keydown", e => {
+  if (!rolep.open) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  switch (e.key) {
+    case "ArrowDown": case "j": rolep.sel = (rolep.sel + 1) % ROLES.length; renderRolePick(); break;
+    case "ArrowUp": case "k": rolep.sel = (rolep.sel - 1 + ROLES.length) % ROLES.length; renderRolePick(); break;
+    case "Enter": chooseRole(); break;
+    case "Escape": if (!rolep.first) closeRolePick(); break;
+  }
+}, true);
+document.getElementById("role-badge").addEventListener("click", () => { if (!rolep.open) pickRole(false); });
 
 async function boot() {
   await loadRole();
