@@ -5,6 +5,7 @@ package android
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -17,10 +18,26 @@ import (
 
 type Device struct {
 	Inst Instance
-	c    *grpcClient
+	c    screen
 }
 
-func NewDevice(inst Instance) *Device { return &Device{Inst: inst, c: newGRPC(inst.PID, inst.GRPC)} }
+// screen: pantalla y entrada del dispositivo. El emulador la da por gRPC
+// (grpcClient); un telefono, por adb (phoneScreen).
+type screen interface {
+	Screenshot(format, width, height int) (Frame, error)
+	StreamScreenshots(ctx context.Context, format, width, height int, fn func(Frame)) error
+	Touch(x, y, id, pressure int) error
+	Key(key string) error
+	Text(s string) error
+	SetClipboard(s string) error
+}
+
+func NewDevice(inst Instance) *Device {
+	if inst.Phone != "" {
+		return &Device{Inst: inst, c: newPhoneScreen(inst.Phone)}
+	}
+	return &Device{Inst: inst, c: newGRPC(inst.PID, inst.GRPC)}
+}
 
 // Ensure arranca (si hace falta) el emulador del worker y espera a que este
 // listo. Lo usa el MCP: la primera herramienta android_* tarda lo que tarde
@@ -276,6 +293,9 @@ func (d *Device) Install(path string) (string, error) {
 
 // Rotate gira la pantalla 90 grados (como el boton del emulador).
 func (d *Device) Rotate() error {
+	if d.Inst.Phone != "" {
+		return errors.New("un telefono fisico se gira a mano")
+	}
 	_, err := adb(d.Inst.Serial(), 5*time.Second, "emu", "rotate")
 	return err
 }

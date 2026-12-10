@@ -49,7 +49,23 @@ var androidToolDefs = []toolDef{
 		map[string]any{"path": str("Ruta del .apk, absoluta o relativa a la raiz del worktree.")}, []string{"path"}, toolAndroidInstall},
 }
 
+// Telefono fisico por Wi-Fi o USB (android/phone.go): en vez del emulador,
+// las herramientas android_* y el panel usan el telefono atado al worktree.
+var phoneToolDefs = []toolDef{
+	{"android_devices", "Lista los dispositivos Android que adb ve (telefonos por USB o Wi-Fi y emuladores) y cual esta atado a este worktree. Usala antes de android_connect.",
+		nil, nil, toolAndroidDevices},
+	{"android_pair", "Empareja un telefono por Wi-Fi, una sola vez por telefono (Android 11+). Pidele al usuario: Ajustes > Opciones de desarrollador > Depuracion inalambrica > 'Vincular dispositivo con codigo de vinculacion', y que te dicte la IP:puerto y el codigo de 6 digitos de ESA ventana. El telefono y este computador deben estar en la misma red Wi-Fi.",
+		map[string]any{"address": str("IP:puerto que muestra la ventana de vinculacion (p.ej. 192.168.1.40:37123)."), "code": str("Codigo de vinculacion de 6 digitos.")},
+		[]string{"address", "code"}, toolAndroidPair},
+	{"android_connect", "Conecta un telefono y lo ata a este worktree: desde ahi android_* y el panel Android de versecam usan el telefono en vez del emulador (el emulador del worktree se apaga). address es la IP:puerto de la pantalla principal de Depuracion inalambrica (NO el de vincular), o el serial de un telefono por USB (de android_devices). Si nunca se emparejo, primero android_pair.",
+		map[string]any{"address": str("IP:puerto de Depuracion inalambrica, o serial USB.")},
+		[]string{"address"}, toolAndroidConnect},
+	{"android_disconnect", "Suelta el telefono de este worktree: android_* vuelve a usar el emulador. No desconecta el telefono de adb (otro worktree puede usarlo).",
+		nil, nil, toolAndroidDisconnect},
+}
+
 func init() {
+	androidToolDefs = append(androidToolDefs, phoneToolDefs...)
 	toolDefs = append(toolDefs, androidToolDefs...)
 	for _, t := range androidToolDefs {
 		if t.fn != nil {
@@ -218,4 +234,81 @@ func toolAndroidInstall(s *server, args map[string]any) (string, error) {
 		return "", err
 	}
 	return "instalado " + filepath.Base(path) + ": " + strings.TrimSpace(out), nil
+}
+
+func toolAndroidDevices(s *server, _ map[string]any) (string, error) {
+	list, err := android.Phones()
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if phone, ok := android.AttachedPhone(s.ws, s.worker); ok {
+		fmt.Fprintf(&b, "atado a este worktree: telefono %s (%s)\n", phone.Phone, phone.AVD)
+	} else {
+		b.WriteString("atado a este worktree: el emulador (ningun telefono)\n")
+	}
+	if len(list) == 0 {
+		b.WriteString("adb no ve ningun dispositivo. Para un telefono por Wi-Fi: android_pair (una vez) y android_connect.\n")
+		return b.String(), nil
+	}
+	for _, d := range list {
+		kind := "telefono USB"
+		switch {
+		case d.Emulator:
+			kind = "emulador"
+		case d.WiFi:
+			kind = "telefono Wi-Fi"
+		}
+		fmt.Fprintf(&b, "- %s: %s, %s", d.Serial, kind, d.State)
+		if d.Model != "" {
+			fmt.Fprintf(&b, ", %s", d.Model)
+		}
+		if d.State == "unauthorized" {
+			b.WriteString(" (el usuario debe aceptar la depuracion en el telefono)")
+		}
+		b.WriteString("\n")
+	}
+	return b.String(), nil
+}
+
+func toolAndroidPair(_ *server, args map[string]any) (string, error) {
+	out, err := android.Pair(argStr(args, "address"), argStr(args, "code"))
+	if err != nil {
+		return "", err
+	}
+	return out + "\nEmparejado. Ahora android_connect con la IP:puerto de la pantalla principal de Depuracion inalambrica (es otro puerto).", nil
+}
+
+func toolAndroidConnect(s *server, args map[string]any) (string, error) {
+	addr := strings.TrimSpace(argStr(args, "address"))
+	if strings.Contains(addr, ":") {
+		if _, err := android.Connect(addr); err != nil {
+			return "", err
+		}
+		// El telefono tarda un instante en aparecer como "device".
+		time.Sleep(time.Second)
+	}
+	inst, err := android.AttachPhone(s.ws, s.worker, addr)
+	if err != nil {
+		return "", err
+	}
+	s.andMu.Lock()
+	s.andDev = nil
+	s.andMu.Unlock()
+	_ = uievents.Push(s.ws, uievents.Event{Kind: "android", Worker: s.worker})
+	return fmt.Sprintf("telefono %s (%s) atado a este worktree: android_* y el panel Android lo usan ahora. Para un servidor de este computador usa su IP en la red (no 10.0.2.2, que es solo del emulador).", inst.Phone, inst.AVD), nil
+}
+
+func toolAndroidDisconnect(s *server, _ map[string]any) (string, error) {
+	ok, err := android.DetachPhone(s.ws, s.worker)
+	if err != nil {
+		return "", err
+	}
+	s.andMu.Lock()
+	s.andDev = nil
+	s.andMu.Unlock()
+	if !ok {
+		return "no habia telefono atado: este worktree ya usa el emulador", nil
+	}
+	return "telefono suelto: android_* vuelve a usar el emulador del worktree", nil
 }

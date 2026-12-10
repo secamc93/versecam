@@ -75,7 +75,7 @@ func (v *Viewer) ensure(avd string) error {
 		v.mu.Unlock()
 		return errors.New("el emulador se acaba de apagar")
 	}
-	if v.dev != nil && v.inst.alive() {
+	if v.dev != nil && v.inst.alive() && v.sameTarget() {
 		v.mu.Unlock()
 		return nil
 	}
@@ -242,7 +242,7 @@ func (v *Viewer) Sync(width, height int) State {
 	}
 	st := State{Status: v.status, Error: v.errMsg, Seq: v.seq, Width: v.fw, Height: v.fh,
 		DevW: v.devW, DevH: v.devH, Rotation: v.rotation}
-	if v.inst.PID > 0 {
+	if v.inst.Active() {
 		st.AVD, st.Serial = v.inst.AVD, v.inst.Serial()
 	}
 	return st
@@ -345,4 +345,15 @@ func (v *Viewer) Stop() error {
 	v.inst = Instance{}
 	v.mu.Unlock()
 	return Stop(v.ws, v.worker)
+}
+
+// sameTarget: el worktree sigue apuntando al mismo dispositivo. Otro proceso
+// (el MCP del agente) puede atar o soltar un telefono mientras el panel
+// mira: entonces el visor se reinicia contra lo que toque ahora.
+func (v *Viewer) sameTarget() bool {
+	phone, attached := AttachedPhone(v.ws, v.worker)
+	if v.inst.Phone == "" {
+		return !attached
+	}
+	return attached && phone.Phone == v.inst.Phone
 }

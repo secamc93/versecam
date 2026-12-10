@@ -34,9 +34,10 @@ comandos del sistema.
 - **macOS**: el nucleo funciona igual (tmux, git, docker y el resto son los
   mismos), pero hay cuatro archivos con comandos que solo existen en Linux.
   Ver [macOS](#macos).
-- **Windows**: no, y no es el plan. La arquitectura ES tmux y no hay
-  equivalente nativo. Lo que si funciona sin tocar nada es **WSL2 con WSLg**:
-  Ubuntu por dentro y la ventana mostrandose nativa en el escritorio.
+- **Windows**: via **WSL2 con WSLg**, con instalador. No hay version
+  nativa: la arquitectura ES tmux y Windows no tiene equivalente. Ubuntu
+  corre por dentro y la ventana se muestra nativa en el escritorio. Ver
+  [Windows](#windows-wsl2).
 
 ## Herramientas
 
@@ -98,6 +99,54 @@ Como los usa el panel, para que sepas exactamente que toca:
 Si agregas una integracion nueva, sigue la misma regla: credenciales por
 variables de entorno o por un archivo del proyecto ya ignorado, jamas en el
 codigo ni en el config del repo.
+
+## Windows (WSL2)
+
+En PowerShell, desde la carpeta del repo:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\install.ps1            # developer
+powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Role pm   # PM / QA
+```
+
+Si falta WSL, lo instala con Ubuntu (como Administrador; despues reiniciar,
+abrir Ubuntu una vez para crear el usuario y volver a correr el script).
+Luego corre `windows/setup-wsl.sh` dentro de Ubuntu (tmux, git, Go, Google
+Chrome para el navegador de los worktrees, `adb` de Google para el telefono
+por Wi-Fi, compila e instala versecam y la app de escritorio) y crea el
+acceso directo **Versecam** en el menu Inicio y el escritorio. `-Web` cambia
+la app de escritorio por el panel web en el navegador de Windows.
+
+Todo vive DENTRO de Ubuntu: los agentes (`claude`, etc.) se instalan ahi y
+los repos se clonan en `~` de Ubuntu, no en `C:\` (en `/mnt/c` git y los
+builds van muy lentos). Para actualizar, correr el script otra vez. Desde
+una terminal de Ubuntu sirve tambien `bash windows/setup-wsl.sh [--role pm]`.
+
+## Roles
+
+`"role"` en `~/.config/versecam/config.json` dice quien usa este panel:
+
+| Rol | Para quien | Que cambia |
+|---|---|---|
+| `dev` (o sin campo) | quien desarrolla | nada: todo el panel |
+| `pm` | quien revisa y prueba funcionalidades (PM, QA) sin modificar codigo ni levantar entornos locales | ver abajo |
+
+Con `pm` la persona prueba contra los entornos desplegados usando worktrees,
+varias conversaciones de IA y los navegadores de versecam (y Android: el
+emulador o su telefono), todo manejado por SU IA:
+
+- **Agente** (claude): recibe instrucciones de rol en el system prompt
+  (probar y reportar en lenguaje de producto, no arreglar) y tiene
+  bloqueados `Edit`, `Write`, `NotebookEdit`, `git push` y `gh`. Git local
+  (ramas, worktrees) si.
+- **MCP**: no ofrece `services`, `service_action`, `service_logs` ni
+  `git_diff`.
+- **Panel**: sin GitHub (`GH`, `Ctrl+G`) ni servicios (`SV`, `Ctrl+S`); la API
+  tambien los rechaza. Jira si.
+
+No es un limite de seguridad (es su maquina y su IA): es que el panel y la
+IA no le ofrezcan lo que no va a usar. `VERSECAM_ROLE=pm` lo prueba sin
+tocar el config.
 
 ## macOS
 
@@ -262,6 +311,22 @@ Los agentes lo manejan con las herramientas `android_*` del MCP de versecam
 `android_type`, `android_key`, `android_open_url`, `android_install_apk`):
 el mismo emulador que ve el usuario. Si la IA lo usa y estas mirando ese
 worktree, el panel se abre solo.
+
+### Telefono fisico (Wi-Fi o USB)
+
+En vez del emulador, un worktree puede usar un telefono real. Lo hace la IA
+con el MCP: `android_devices` (que ve adb), `android_pair` (una vez por
+telefono: Ajustes > Opciones de desarrollador > Depuracion inalambrica >
+Vincular con codigo; Android 11+), `android_connect` (lo conecta y lo ata al
+worktree, apagando su emulador) y `android_disconnect` (vuelve al emulador).
+Atado, el panel AN y todas las `android_*` usan el telefono.
+
+Va por adb (`screencap` e `input`), no por el gRPC del emulador: un cuadro
+cada ~0.5-1 s por Wi-Fi, el texto solo sin tildes ni eñes y sin rotar desde
+el panel. Para abrir un servidor del computador se usa su IP en la red, no
+`10.0.2.2`. Si el Wi-Fi se cae, el telefono sigue atado y versecam intenta
+reconectarlo al usarlo. Prueba real (con un emulador haciendo de telefono):
+`go test -tags emulator -run TestPhoneScreenReal ./internal/android/`.
 
 ## Servicios
 

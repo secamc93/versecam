@@ -23,10 +23,22 @@ type Instance struct {
 	GRPC    int       `json:"grpc"`
 	PID     int       `json:"pid"`
 	Started time.Time `json:"started"`
+	// Phone: serial de adb de un telefono fisico atado al worktree en vez
+	// del emulador (ver phone.go). Con Phone, AVD es el modelo y los puertos
+	// y el PID van en cero.
+	Phone string `json:"phone,omitempty"`
 }
 
-// Serial de adb del emulador.
-func (i Instance) Serial() string { return "emulator-" + strconv.Itoa(i.Console) }
+// Serial de adb del emulador (o del telefono atado).
+func (i Instance) Serial() string {
+	if i.Phone != "" {
+		return i.Phone
+	}
+	return "emulator-" + strconv.Itoa(i.Console)
+}
+
+// Active: hay un emulador lanzado o un telefono atado (responda o no).
+func (i Instance) Active() bool { return i.PID > 0 || i.Phone != "" }
 
 func cacheBase() string {
 	base, err := os.UserCacheDir()
@@ -58,6 +70,9 @@ func (i Instance) Alive() bool { return i.alive() }
 // alive: el proceso existe y es un emulador con esa consola (no un pid
 // reciclado por otro programa).
 func (i Instance) alive() bool {
+	if i.Phone != "" {
+		return phoneState(i.Phone) == "device"
+	}
 	if i.PID <= 0 {
 		return false
 	}
@@ -92,8 +107,16 @@ func loadPath(path string) (Instance, bool) {
 		return Instance{}, false
 	}
 	var inst Instance
-	if json.Unmarshal(raw, &inst) != nil || !inst.alive() {
+	if json.Unmarshal(raw, &inst) != nil {
 		_ = os.Remove(path)
+		return Instance{}, false
+	}
+	if !inst.alive() {
+		// Un telefono que no responde sigue atado (se cayo el Wi-Fi o se
+		// apago la pantalla); solo un emulador muerto deja estado viejo.
+		if inst.Phone == "" {
+			_ = os.Remove(path)
+		}
 		return Instance{}, false
 	}
 	return inst, true
@@ -146,6 +169,13 @@ func Start(ws, worker, avd string) (Instance, error) {
 		if cur, ok := Load(ws, worker); ok {
 			inst = cur
 			return nil
+		}
+		if phone, ok := AttachedPhone(ws, worker); ok {
+			if reconnectPhone(phone) {
+				inst = phone
+				return nil
+			}
+			return fmt.Errorf("el telefono %s no responde: revisa que siga en la misma red con la depuracion inalambrica activa y conectalo de nuevo (android_connect), o sueltalo (android_disconnect) para usar el emulador", phone.Phone)
 		}
 		bin, err := emulatorBin()
 		if err != nil {
@@ -208,12 +238,21 @@ func emulatorArgs(avd string, console, grpc int) []string {
 
 // Booted: el sistema termino de arrancar (gRPC getStatus).
 func (i Instance) Booted() bool {
+	if i.Phone != "" {
+		return i.alive()
+	}
 	ok, err := newGRPC(i.PID, i.GRPC).Booted()
 	return err == nil && ok
 }
 
 // WaitReady espera a que el emulador termine de arrancar y adb lo vea.
 func WaitReady(inst Instance, timeout time.Duration) error {
+	if inst.Phone != "" {
+		if !inst.alive() {
+			return fmt.Errorf("el telefono %s no responde", inst.Phone)
+		}
+		return nil
+	}
 	deadline := time.Now().Add(timeout)
 	c := newGRPC(inst.PID, inst.GRPC)
 	for {
@@ -283,6 +322,10 @@ func focusReady(line string) bool {
 // Stop apaga el emulador del worker (adb emu kill y, si no responde, señal
 // al grupo de procesos) y borra su estado.
 func Stop(ws, worker string) error {
+	if _, ok := AttachedPhone(ws, worker); ok {
+		_, err := DetachPhone(ws, worker)
+		return err
+	}
 	inst, ok := Load(ws, worker)
 	if !ok {
 		return nil // ya estaba apagado
@@ -295,6 +338,9 @@ func Stop(ws, worker string) error {
 }
 
 func stopInstance(inst Instance) error {
+	if inst.Phone != "" {
+		return nil // un telefono no se apaga: Stop solo lo suelta
+	}
 	_, _ = adb(inst.Serial(), 5*time.Second, "emu", "kill")
 	if waitGone(inst, 15*time.Second) {
 		waitADBForget(inst.Serial(), 5*time.Second)
@@ -360,6 +406,9 @@ func Reap(idle time.Duration) []string {
 		st, err := os.Stat(m)
 		if err != nil || time.Since(st.ModTime()) < idle {
 			continue
+		}
+		if raw, ok := rawState(m); ok && raw.Phone != "" {
+			continue // un telefono atado no se suelta por inactividad
 		}
 		inst, ok := loadPath(m)
 		if !ok {
