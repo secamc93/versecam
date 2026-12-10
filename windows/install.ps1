@@ -7,7 +7,9 @@
 #   2. corre windows/setup-wsl.sh dentro de Ubuntu (apt, Go, compilar);
 #   3. crea accesos directos "Versecam" en el menu Inicio y el escritorio.
 #
-# Uso (PowerShell, desde la carpeta del repo):
+# Uso, sin descargar nada (PowerShell):
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/secamc93/versecam/main/windows/install.ps1))) -Role pm
+# o desde un checkout del repo:
 #   powershell -ExecutionPolicy Bypass -File windows\install.ps1
 # Opciones:
 #   -Distro Ubuntu-24.04   distro de WSL a usar (default: Ubuntu)
@@ -91,12 +93,14 @@ if ($line -and $line.Trim().EndsWith("1")) {
 }
 
 # --- 2. instalar dentro de Ubuntu --------------------------------------------
-$repoRoot = Split-Path -Parent $PSScriptRoot
+# Corrido desde internet (irm | scriptblock) no hay carpeta propia: el
+# codigo sale de GitHub y el icono tambien.
+$repoRoot = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { "" }
 $setupArgs = "--branch '$Branch' --repo '$Repo'"
 if ($Web) { $setupArgs += " --no-desktop" }
 if ($Role) { $setupArgs += " --role '$Role'" }
 
-if ($PSScriptRoot -and (Test-Path (Join-Path $repoRoot "go.mod"))) {
+if ($repoRoot -and (Test-Path (Join-Path $repoRoot "go.mod"))) {
     # Script corriendo desde un checkout del repo: instalar ESA copia.
     $winPath = $repoRoot -replace '\\', '/'
     $wslSrc = (Invoke-WslText @("-d", $Distro, "--", "wslpath", "-a", $winPath)).Trim()
@@ -120,8 +124,8 @@ Say "Creando accesos directos"
 $appDir = Join-Path $env:LOCALAPPDATA "versecam"
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
 $icon = Join-Path $appDir "versecam.ico"
-$localIcon = Join-Path $repoRoot "assets\versecam.ico"
-if (Test-Path $localIcon) {
+$localIcon = if ($repoRoot) { Join-Path $repoRoot "assets\versecam.ico" } else { "" }
+if ($localIcon -and (Test-Path $localIcon)) {
     Copy-Item $localIcon $icon -Force
 } else {
     try { Invoke-WebRequest "$RawBase/assets/versecam.ico" -OutFile $icon -UseBasicParsing } catch { $icon = $null }

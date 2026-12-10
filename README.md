@@ -102,7 +102,13 @@ codigo ni en el config del repo.
 
 ## Windows (WSL2)
 
-En PowerShell, desde la carpeta del repo:
+Sin descargar nada ni tener git en Windows: abrir PowerShell y pegar
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/secamc93/versecam/main/windows/install.ps1))) -Role pm
+```
+
+(sin `-Role pm` para un developer). O desde un checkout del repo:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\install.ps1            # developer

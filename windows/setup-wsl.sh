@@ -180,6 +180,13 @@ fi
 say "Listo"
 echo "  panel:      ~/.local/bin/versecam   (TUI; 'versecam -web' para el panel web)"
 [ "$DESKTOP" = 1 ] && echo "  escritorio: ~/.local/bin/versecam-desktop (ventana via WSLg)"
+# Sin claude no hay IA que maneje versecam: se instala con el instalador
+# oficial (queda en ~/.local/bin). El login se hace al abrirlo la primera vez.
+if ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
+	say "Claude Code (la IA que maneja versecam)"
+	curl -fsSL https://claude.ai/install.sh | bash || warn "no se pudo instalar Claude Code; hazlo a mano: curl -fsSL https://claude.ai/install.sh | bash"
+fi
+export PATH="$HOME/.local/bin:$PATH"
 missing=()
 tools=(claude codex gh docker)
 [ "$ROLE" = pm ] && tools=(claude) # el pm no usa gh ni levanta servicios
