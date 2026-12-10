@@ -1,0 +1,7 @@
+# Scripts de shell y Makefile con LF aunque el checkout sea en Windows
+# (WSL los corre con bash/make y un CR al final de linea los rompe).
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.ico binary
+*.wav binary

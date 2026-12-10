@@ -3,20 +3,26 @@
 # vivo no se afecta, solo hay que relanzarlo para tomar el binario nuevo.
 BIN := $(HOME)/.local/bin/versecam
 
+# Ubuntu 24.04 (la distro por defecto de WSL) ya no trae webkit2gtk-4.0: con
+# solo la 4.1 instalada, Wails necesita el tag webkit2_41.
+DESKTOP_TAGS := desktop,production$(shell pkg-config --exists webkit2gtk-4.0 2>/dev/null || (pkg-config --exists webkit2gtk-4.1 2>/dev/null && echo ,webkit2_41))
+
 .PHONY: build install desktop desktop-install
 build:
 	go build -o versecam .
 
 install: build
+	mkdir -p $(dir $(BIN))
 	rm -f $(BIN)
 	cp versecam $(BIN)
 	@echo "instalado: $(BIN) (relanza el panel para usarlo)"
 
-# App de escritorio (Wails): requiere libgtk-3-dev y libwebkit2gtk-4.0-dev.
+# App de escritorio (Wails): requiere libgtk-3-dev y libwebkit2gtk-4.0-dev (o la 4.1).
 desktop:
-	cd desktop && go build -tags desktop,production -o ../versecam-desktop .
+	cd desktop && go build -tags $(DESKTOP_TAGS) -o ../versecam-desktop .
 
 desktop-install: desktop
+	mkdir -p $(HOME)/.local/bin
 	rm -f $(HOME)/.local/bin/versecam-desktop
 	cp versecam-desktop $(HOME)/.local/bin/versecam-desktop
 	mkdir -p $(HOME)/.local/share/icons/hicolor/scalable/apps $(HOME)/.local/share/icons/hicolor/256x256/apps $(HOME)/.local/share/applications
