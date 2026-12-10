@@ -15,6 +15,11 @@
 # make desktop-install). La ventana de escritorio se ve en Windows por WSLg.
 set -euo pipefail
 
+# Todo va en main: con "curl ... | bash" bash lee el script de stdin a medida
+# que lo ejecuta, y un comando que lea stdin se comeria el resto. Una funcion
+# se lee completa antes de correr.
+main() {
+
 REPO="https://github.com/secamc93/versecam.git"
 BRANCH="main"
 SRC=""
@@ -30,7 +35,7 @@ while [ $# -gt 0 ]; do
 	--dest) DEST="$2"; shift 2 ;;
 	--no-desktop) DESKTOP=0; shift ;;
 	--role) ROLE="$2"; shift 2 ;;
-	-h | --help) sed -n '2,17p' "$0"; exit 0 ;;
+	-h | --help) echo "uso: setup-wsl.sh [--role pm] [--src DIR] [--branch main] [--no-desktop]"; exit 0 ;;
 	*) echo "argumento desconocido: $1" >&2; exit 2 ;;
 	esac
 done
@@ -198,3 +203,6 @@ if [ ${#missing[@]} -gt 0 ]; then
 	echo "   Los agentes corren DENTRO de Ubuntu, no en Windows: instalalos aqui."
 	echo "   Ej. claude: curl -fsSL https://claude.ai/install.sh | bash"
 fi
+}
+
+main "$@"
